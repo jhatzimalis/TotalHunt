@@ -48,6 +48,7 @@ const ADAPTERS = {
             const col = identifier(column);
             return r.unit ? `${col} > ago(${r.amount}${r.unit})` : `${col} between (datetime(${r.from}Z) .. datetime(${r.to}Z))`;
         },
+        window(value, column) { return this.timeRange(value, column); }, // a condition, as the range already is
         identifier, comment
     },
     xql: {
@@ -69,6 +70,16 @@ const ADAPTERS = {
             if(r.unit) return `timeframe = ${r.amount}${r.unit}`;
             const stamp = s => `"${s.replace('T', ' ')} UTC"`;
             return `timeframe between ${stamp(r.from)} and ${stamp(r.to)}`;
+        },
+        // A condition on a column, for a window inside the query's range.
+        // https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/functions/timestamp_diff (and parse_timestamp)
+        window(value, column) {
+            const r = parseRange(value);
+            if(!r) throw new Error('not a valid time range');
+            const col = identifier(column);
+            if(r.unit) return `timestamp_diff(current_time(), ${col}, "${{ m: 'MINUTE', h: 'HOUR', d: 'DAY' }[r.unit]}") < ${r.amount}`;
+            const stamp = s => `parse_timestamp("%Y-%m-%d %H:%M:%S", "${s.replace('T', ' ')}")`;
+            return `${col} >= ${stamp(r.from)} and ${col} <= ${stamp(r.to)}`;
         },
         identifier, comment
     }

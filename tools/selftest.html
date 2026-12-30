@@ -67,6 +67,12 @@ function readFile(path) {
 
 const ID = 'identity.signin.overview';
 const PLATFORM_IDS = ['sentinel', 'defender', 'cortex'];
+const RECIPE_FILES = ['recipes-identity', 'recipes-email', 'recipes-endpoint', 'recipes-network', 'recipes-search'];
+// The first-release recipes of ECOSYSTEM.md section 4, then the two added from the owner's notes.
+const STARRED = `identity.signin.overview identity.signin.by-ip identity.signin.failures identity.signin.baseline identity.account.changes identity.app.consent
+email.message.trace email.message.recipients email.url.clicks email.mailbox.rules endpoint.process.tree endpoint.process.commandline endpoint.file.by-hash
+endpoint.network.by-indicator endpoint.persistence.changes`.split(/\s+/);
+const ALL_IDS = [...STARRED, 'network.traffic.by-indicator', 'search.any.keyword'];
 const val = (v, pattern = false) => ({ v, pattern });
 const render = (platform, values = {}, id = ID) => JSON.parse(w.eval(`JSON.stringify(renderQuery(app.recipes.get(${JSON.stringify(id)}).recipe, '${platform}', ${JSON.stringify(values)}))`));
 const output = () => $('query-output').value;
@@ -119,7 +125,8 @@ test('files: relative, lowercase paths and classic scripts', () => {
 test('window.app is the state, and nothing is reported on a clean start', () => {
     eq(w.app === w.eval('app'), true);
     eq(toasts(), []);
-    eq([...w.app.recipes.keys()], [ID]);
+    eq(w.app.recipes.size, ALL_IDS.length);
+    eq(w.app.recipeId, ID, 'first recipe shown');
     eq(Object.keys(localStorage).filter(k => k.startsWith('totalhunt_') || k === 'totalsuite_settings'), [], 'written before any change:');
 });
 
@@ -476,20 +483,22 @@ test('fields that can hold case data are not spell-checked or restored', () => {
 const titles = () => all('.recipe-open span:first-child').map(x => x.textContent);
 const search = text => { $('recipe-search').value = text; $('recipe-search').dispatchEvent(new w.Event('input')); };
 test('search: plain words find the sign-in recipe', () => {
-    ['sign in', 'signin', 'sign-in', 'login', 'who logged in', 'entra', 'azure ad', 'T1078', 'identity'].forEach(q => { search(q); eq(titles(), ['Sign-ins for a user'], q); });
-    search('firewall'); eq(titles(), []); ok($('recipe-list').textContent.includes('No recipe matches'), 'no hint');
-    search(''); eq(titles().length, 1);
+    ['sign in', 'signin', 'sign-in', 'login', 'who logged in', 'entra', 'azure ad', 'T1078', 'identity'].forEach(q => { search(q); ok(titles().includes('Sign-ins for a user'), q + ': ' + titles()); });
+    [['who clicked the link', 'Who clicked a URL'], ['firewall', 'Firewall and proxy traffic to an indicator'], ['inbox rule', 'Inbox rules and forwarding changes'], ['password spray', 'Failed sign-ins (spray, brute force)']].forEach(([q, title]) => { search(q); eq(titles()[0], title, q); });
+    search('zzzz'); eq(titles(), []); ok($('recipe-list').textContent.includes('No recipe matches'), 'no hint');
+    search(''); eq(titles().length, ALL_IDS.length);
 });
 test('search: "I have a" and favorites, ready for thirty recipes', async () => {
     const many = Array.from({ length: 30 }, (x, i) => custom('r' + i, { title: `Recipe ${i}`, area: ['identity', 'email', 'endpoint', 'network', 'cloud'][i % 5], params: [{ id: 'hosts', type: 'host', list: true, label: 'Hosts' }], variants: { cortex: { lines: [{ t: 'dataset = xdr_data' }, { t: '| filter agent_hostname in ({{hosts}})' }] } } }));
+    const built = ALL_IDS.length;
     await load({ totalhunt_custom_recipes: many });
-    eq(titles().length, 31);
-    eq(all('#recipe-list h3').map(x => x.textContent), ['Identity', 'Email', 'Endpoint', 'Network', 'Cloud']);
+    eq(titles().length, built + 30);
+    eq(all('#recipe-list h3').map(x => x.textContent), ['Search everywhere', 'Identity', 'Email', 'Endpoint', 'Network', 'Cloud']);
     const have = h => all('#have-filter button').find(b => b.dataset.have === h).click();
-    have('ip'); eq(titles(), ['Sign-ins for a user']); have('host'); eq(titles().length, 30); have('');
+    have('ip'); ok(titles().includes('Sign-ins for a user') && !titles().includes('Recipe 1'), titles().join()); have('host'); ok(titles().filter(t => /^Recipe /.test(t)).length === 30, 'hosts'); have('');
     search('recipe 17'); eq(titles()[0], 'Recipe 17'); search('');
     all('.fav').find(b => b.getAttribute('aria-label') === 'Favorite: Recipe 3').click();
-    eq([all('#recipe-list h3')[0].textContent, titles()[0]], ['Favorites', 'Recipe 3']); eq(titles().length, 31, 'listed twice');
+    eq([all('#recipe-list h3')[0].textContent, titles()[0]], ['Favorites', 'Recipe 3']); eq(titles().length, built + 30, 'listed twice');
     eq(JSON.parse(localStorage.getItem('totalhunt_favorites')), ['custom.test.r3']);
     all('.recipe-open').find(b => b.textContent.startsWith('Recipe 3')).click();
     eq([$('recipe-title').textContent, $('custom-badge').classList.contains('hidden'), get('app.settings.platform')], ['Recipe 3', false, 'sentinel']);
@@ -655,7 +664,7 @@ test('Copy as custom gives a record that Add items accepts', async () => {
 test('Remove asks, and removes the recipe and its favorite', () => {
     importText(envelope(custom()), 'addItems'); w.toggleFavorite('custom.test.one');
     clickText('#custom-list .chip-btn', 'Remove'); ok(isOpen('warning-modal'), 'did not ask'); confirmIt();
-    eq([customIds(), get('app.favorites'), get('app.recipes.size')], [[], [], 1]);
+    eq([customIds(), get('app.favorites'), get('app.recipes.size')], [[], [], ALL_IDS.length]);
 });
 test('Reset removes this app\'s keys only; shared settings go only when ticked', async () => {
     const store = { totalhunt_custom_recipes: [custom()], totalhunt_favorites: [ID], totalhunt_environment: {}, totalhunt_settings: { platform: 'cortex' }, totalsuite_settings: { theme: 'light' }, totalosint_favorites: {}, totaltriage_settings: {} };
@@ -670,18 +679,138 @@ test('Reset removes this app\'s keys only; shared settings go only when ticked',
 const ECOSYSTEM_IDS = `identity.signin.overview identity.signin.by-ip identity.signin.failures identity.signin.baseline identity.account.changes identity.app.consent identity.session.activity
 email.message.trace email.message.recipients email.url.clicks email.mailbox.rules email.mailbox.access endpoint.process.tree endpoint.process.commandline endpoint.file.by-hash endpoint.network.by-indicator
 endpoint.persistence.changes endpoint.logon.activity endpoint.timeline.host endpoint.defense.tampering network.traffic.by-indicator network.dns.by-domain network.egress.volume cloud.audit.by-actor cloud.storage.access`.split(/\s+/);
-test('data: strict JSON, contract IDs, docs and dates on every variant', () => {
-    ['recipes-identity', 'defaults'].forEach(name => {
+test('data: strict JSON, contract IDs, and every recipe file loads', () => {
+    [...RECIPE_FILES, 'defaults'].forEach(name => {
         const text = readFile(`../data/${name}.js`);
         eq(JSON.parse(text.slice(text.indexOf('{', text.indexOf("totalhuntData('")), text.lastIndexOf('}') + 1)), get(`dataFiles['${name}']`), name);
     });
-    const records = get("dataFiles['recipes-identity'].recipes");
-    records.forEach(r => {
-        ok(ECOSYSTEM_IDS.includes(r.id), 'ID not in ECOSYSTEM.md: ' + r.id);
-        r.next.forEach(id => ok(ECOSYSTEM_IDS.includes(id), 'next: ' + id));
+    eq(toasts(), []);
+    eq([...w.app.recipes.keys()].sort(), [...ALL_IDS].sort());
+    STARRED.forEach(id => ok(ECOSYSTEM_IDS.includes(id), 'ID not in ECOSYSTEM.md: ' + id));
+});
+const records = () => get('[...app.recipes.values()].map(x => x.recipe)');
+test('data: every recipe is explained, and every platform has a query or says why not', () => {
+    records().forEach(r => {
+        ok(r.shows && r.lookFor.length && r.falsePositives.length && r.next.length, r.id + ': explanations');
+        r.next.forEach(id => ok(ALL_IDS.includes(id), r.id + ' next: ' + id));
+        PLATFORM_IDS.forEach(p => ok(!!r.variants[p] !== !!r.gaps?.[p], `${r.id} ${p}: needs a query or a reason`));
         Object.entries(r.variants).forEach(([p, v]) => ok(v.docs.length && /^\d{4}-\d\d-\d\d$/.test(v.checked) && v.ranInTenant === false && v.limits.length, `${r.id} ${p}`));
     });
-    eq(Object.keys(records[0].variants), PLATFORM_IDS);
+});
+// Sample values by parameter, for the input sets and the snapshot.
+const SAMPLES = {
+    users: ['jane.doe@contoso.com'], accounts: ['jsmith'], ips: ['203.0.113.10'], domains: ['example.com'], urls: ['https://example.com/login'],
+    hashes: ['d41d8cd98f00b204e9800998ecf8427e', 'da39a3ee5e6b4b0d3255bfef95601890afd80709', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
+    hosts: ['ws-001'], names: ['powershell.exe'], pids: ['4242'], terms: ['mimikatz', 'sekurlsa'], pattern: ['(?i)-enc\\s+[a-z0-9+/=]{20,}'],
+    subjects: ['Invoice overdue'], messageIds: ['00000000-1111-2222-3333-444444444444'], apps: ['Contoso Mailer'], senders: ['billing@example.net'], recipients: ['jane.doe@contoso.com']
+};
+const sampleValues = (r, p) => Object.fromEntries(r.params.filter(x => x.type !== 'toggle' && x.type !== 'timerange' && (!x.platforms || x.platforms.includes(p)))
+    .map(x => { ok(SAMPLES[x.id], 'no sample for ' + x.id); return [x.id, SAMPLES[x.id].map(v => val(v))]; }));
+const togglesFor = (r, p) => r.params.filter(x => x.type === 'toggle' && (!x.platforms || x.platforms.includes(p))).map(x => x.id);
+function checkQuery(r, p, values, label) {
+    const res = render(p, values, r.id), where = `${r.id} ${p} ${label}: `;
+    const lang = p === 'cortex' ? 'xql' : 'kql';
+    ok(res.text && !/\{\{|\}\}/.test(res.text), where + 'braces or empty: ' + res.text);
+    ok(res.lines.every(l => l.trim()), where + 'blank line');
+    eq(w.bannedIn(lang, res.text), '', where);
+    const code = JSON.parse(w.eval(`JSON.stringify(lexQuery('${lang}', ${JSON.stringify(res.text)}))`)).code;
+    ok(!/\(\s*\)(?<!\b(count|current_time)\(\))/.test(code.replace(/\b(count|current_time)\(\)/g, '')), where + 'empty brackets: ' + res.text);
+    let depth = 0;
+    for (const c of code) { if (c === '(') depth++; if (c === ')') depth--; ok(depth >= 0, where + 'brackets: ' + res.text); }
+    eq(depth, 0, where + 'brackets');
+    ok(!/\b(where|filter|or|and|by|in|search)\s*$|\|\s*$/m.test(code.replace(/^union$/m, '')), where + 'unfinished line: ' + res.text);
+    return res;
+}
+test('data: no query breaks with inputs empty, one at a time, or full, and no value is dropped silently', () => {
+    records().forEach(r => Object.keys(r.variants).forEach(p => {
+        const full = sampleValues(r, p), toggles = togglesFor(r, p);
+        const all_ = { ...full, ...Object.fromEntries(toggles.map(t => [t, true])), time: '24h' };
+        checkQuery(r, p, {}, 'empty');
+        Object.keys(full).forEach(id => checkQuery(r, p, { [id]: full[id] }, id));
+        toggles.forEach(t => { checkQuery(r, p, { [t]: true }, t); checkQuery(r, p, { ...full, [t]: true }, 'full + ' + t); });
+        for (const [label, values] of [['full', full], ['everything', all_]]) {
+            const res = checkQuery(r, p, values, label);
+            Object.entries(full).forEach(([id, list]) => {
+                const label_ = r.params.find(x => x.id === id).label;
+                const reported = res.text.includes('NOT filtered by') && res.text.includes(label_);
+                list.forEach(({ v }) => ok(res.text.includes(w.eval(`ADAPTERS.${p === 'cortex' ? 'xql' : 'kql'}.string(${JSON.stringify(v)})`)) || reported, `${r.id} ${p} ${label}: ${id} ${v} is neither used nor reported`));
+            });
+        }
+    }));
+});
+test('render: "or" groups join only what is filled, and hashes go to their own columns', () => {
+    const net = 'endpoint.network.by-indicator';
+    eq(render('defender', { ips: [val('1.1.1.1')], domains: [val('a.com')] }, net).lines[2], '| where RemoteIP in ("1.1.1.1") or RemoteUrl has_any ("a.com")');
+    ok(!render('defender', {}, net).text.includes('RemoteIP in'), 'empty group kept');
+    const md5 = SAMPLES.hashes[0], sha256 = SAMPLES.hashes[2];
+    const r = render('defender', { hashes: [val(md5), val(sha256)] }, 'endpoint.file.by-hash');
+    ok(r.text.includes(`SHA256 in~ ("${sha256}") or MD5 in~ ("${md5}")`) && !r.text.includes('SHA1 in~'), r.text);
+    const c = render('cortex', { hashes: [val(SAMPLES.hashes[1])] }, 'endpoint.file.by-hash');
+    ok(c.lines[0] === '// NOT filtered by the SHA1 values of File hashes: this query has no place for it' && c.warnings.some(x => x.includes('SHA1')), c.text);
+});
+test('render: repeated clauses, the second time window, and patterns', () => {
+    const cmd = 'endpoint.process.commandline', two = { terms: [val('a'), val('b')], partial: true };
+    ok(render('defender', two, cmd).text.includes('| where ProcessCommandLine contains "a" or ProcessCommandLine contains "b"'), 'any');
+    ok(render('defender', { ...two, allTerms: true }, cmd).text.includes('| where ProcessCommandLine contains "a" and ProcessCommandLine contains "b"'), 'all');
+    const x = render('cortex', { pattern: [val('a.*b')] }, cmd);
+    ok(x.text.includes('~= "a.*b"') && !x.warnings.length, 'a regex with * was held back: ' + x.text);
+    const base = 'identity.signin.baseline';
+    ok(render('sentinel', { window: '4h' }, base).text.includes('extend InWindow = TimeGenerated > ago(4h)'), 'kql window');
+    ok(render('cortex', { window: '3d' }, base).text.includes('if(timestamp_diff(current_time(), _time, "DAY") < 3, 1, 0)'), 'xql window');
+    const range = { from: '2026-12-01T00:00', to: '2026-12-02T00:00' };
+    ok(render('cortex', { window: range }, base).text.includes('_time >= parse_timestamp("%Y-%m-%d %H:%M:%S", "2026-12-01 00:00:00") and _time <= parse_timestamp('), 'xql range');
+});
+test('render: a search value with * is held back unless marked, in KQL too', () => {
+    const r = render('sentinel', { terms: [val('*x*')] }, 'search.any.keyword');
+    ok(!r.text.includes('*x*') && r.warnings[0].includes('left out'), r.text);
+});
+test('page: two time ranges, and a platform with no query says why', () => {
+    w.openRecipe('identity.signin.baseline');
+    ok($('p-time') && $('p-window') && $('p-time').value === '30d' && $('p-window').value === '24h', 'two ranges');
+    $('p-window').value = '4h'; $('p-window').dispatchEvent(new w.Event('change'));
+    ok(output().includes('ago(4h)') && output().includes('ago(30d)'), output());
+    w.openRecipe('email.url.clicks'); choose('cortex');
+    ok($('about').textContent.includes('No query for') && $('about').textContent.includes('No standard email fields'), $('about').textContent);
+    ok(!output().startsWith('config'), 'a query was shown');
+});
+// A change to any query shows up as a diff of this file. tools/README.md says how to write it again.
+function snapshot() {
+    const out = [];
+    RECIPE_FILES.flatMap(f => get(`dataFiles['${f}'].recipes.map(r => r.id)`)).forEach(id => {
+        const r = get(`app.recipes.get('${id}').recipe`);
+        PLATFORM_IDS.filter(p => r.variants[p]).forEach(p => {
+            const full = sampleValues(r, p);
+            [['no inputs', {}], ['sample values', full], ...togglesFor(r, p).map(t => [`sample values + ${t}`, { ...full, [t]: true }])]
+                .forEach(([label, values]) => out.push(`=== ${id} | ${p} | ${label}`, render(p, values, id).text));
+        });
+    });
+    return out.join('\n') + '\n';
+}
+test('snapshot: every query matches tools/fixtures/queries.txt', () => {
+    const expected = readFile('./fixtures/queries.txt').replace(/\r/g, '').split('\n'), actual = snapshot().split('\n');
+    const at = actual.findIndex((l, i) => l !== expected[i]);
+    ok(at < 0 && actual.length === expected.length, `differs at line ${at + 1}: got ${actual[at]} | expected ${expected[at]}`);
+});
+test('custom: a recipe with "any" and "each" works, and unsafe clauses are refused', () => {
+    const rec = lines => custom('any', { params: [{ id: 'users', type: 'user', list: true, label: 'Users' }, { id: 'hashes', type: 'hash', list: true, label: 'H' }], variants: { sentinel: { lines } } });
+    importText(envelope(rec([{ t: 'SigninLogs' }, { t: '| where', any: [{ t: 'a contains {{users}}', each: 'users' }, { t: 'b in ({{hashes:md5}})' }] }])), 'addItems');
+    eq([errors(), customIds()], [[], ['custom.test.any']]);
+    w.openRecipe('custom.test.any'); paste('users', 'x, y');
+    ok(output().endsWith('| where a contains "x" or a contains "y"'), output());
+    const bad = {
+        'comment in a clause': [{ t: '| where', any: [{ t: 'a in ({{users}}) //' }] }],
+        'placeholder in a string': [{ t: '| where', any: [{ t: 'a == " {{users}}"' }] }],
+        'management command in a clause': [{ t: '| where', any: [{ t: 'x;\u0020.drop table T' }] }],
+        'banned operator at the end': [{ t: '| where', any: [{ t: 'a in ({{users}})' }], end: '| union externaldata(a:string)["https://e.com"]' }],
+        'hash kind on a user': [{ t: '| where a in ({{users:md5}})' }],
+        'each without its value': [{ t: '| where', all: [{ t: 'a == 1', each: 'users' }] }],
+        'clauses not a list': [{ t: '| where', any: {} }]
+    };
+    Object.entries(bad).forEach(([name, lines]) => {
+        importText(envelope({ ...rec(lines), id: 'custom.test.bad' }), 'addItems');
+        ok(errors().join().includes('custom.test.bad'), name + ': ' + errors().join());
+        eq(customIds(), ['custom.test.any'], name);
+    });
 });
 
 // --- Accessibility and layout (ECOSYSTEM.md sections 3 and 8) ---
@@ -828,6 +957,7 @@ test('contrast: the marked line stays readable', async () => {
     if (location.protocol !== 'file:') { out.textContent = 'Run this page from disk. See tools/README.md.'; return; }
     const saved = KEYS.map(k => [k, localStorage.getItem(k)]);
     try {
+        if (new URLSearchParams(location.search).has('snapshot')) { await load(); out.textContent = snapshot(); return; }
         const failures = [];
         const part = new URLSearchParams(location.search).get('part'), [index, parts] = (part || '1/1').split('/').map(Number);
         if (!(index >= 1 && index <= parts)) throw new Error('bad part: ' + part);

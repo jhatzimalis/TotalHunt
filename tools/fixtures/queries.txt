@@ -1,0 +1,955 @@
+=== identity.signin.overview | sentinel | no inputs
+SigninLogs
+| where TimeGenerated > ago(7d)
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type
+| order by TimeGenerated desc
+=== identity.signin.overview | sentinel | sample values
+SigninLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type
+| order by TimeGenerated desc
+=== identity.signin.overview | sentinel | sample values + okOnly
+SigninLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| where ResultType == "0"
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type
+| order by TimeGenerated desc
+=== identity.signin.overview | sentinel | sample values + nonInteractive
+union SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type
+| order by TimeGenerated desc
+=== identity.signin.overview | defender | no inputs
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| project Timestamp, AccountUpn, IPAddress, Country, City, Application, ErrorCode, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, LogonType, DeviceName, OSPlatform, Browser, UserAgent, SessionId, CorrelationId
+| order by Timestamp desc
+=== identity.signin.overview | defender | sample values
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project Timestamp, AccountUpn, IPAddress, Country, City, Application, ErrorCode, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, LogonType, DeviceName, OSPlatform, Browser, UserAgent, SessionId, CorrelationId
+| order by Timestamp desc
+=== identity.signin.overview | defender | sample values + okOnly
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| where ErrorCode == 0
+| project Timestamp, AccountUpn, IPAddress, Country, City, Application, ErrorCode, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, LogonType, DeviceName, OSPlatform, Browser, UserAgent, SessionId, CorrelationId
+| order by Timestamp desc
+=== identity.signin.overview | cortex | no inputs
+config timeframe = 7d
+| preset = authentication_story
+| fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product
+| sort desc _time
+=== identity.signin.overview | cortex | sample values
+config timeframe = 7d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product
+| sort desc _time
+=== identity.signin.overview | cortex | sample values + okOnly
+config timeframe = 7d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| filter auth_outcome in ("SUCCESS", "sucess")
+| fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product
+| sort desc _time
+=== identity.signin.by-ip | sentinel | no inputs
+SigninLogs
+| where TimeGenerated > ago(7d)
+| summarize Attempts = count(), Successes = countif(ResultType == "0"), Failures = countif(ResultType != "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Apps = make_set(AppDisplayName, 20), ResultCodes = make_set(ResultType, 20) by UserPrincipalName, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | sentinel | sample values
+SigninLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| summarize Attempts = count(), Successes = countif(ResultType == "0"), Failures = countif(ResultType != "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Apps = make_set(AppDisplayName, 20), ResultCodes = make_set(ResultType, 20) by UserPrincipalName, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | sentinel | sample values + okOnly
+SigninLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| where ResultType == "0"
+| summarize Attempts = count(), Successes = countif(ResultType == "0"), Failures = countif(ResultType != "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Apps = make_set(AppDisplayName, 20), ResultCodes = make_set(ResultType, 20) by UserPrincipalName, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | sentinel | sample values + nonInteractive
+union SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(7d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| summarize Attempts = count(), Successes = countif(ResultType == "0"), Failures = countif(ResultType != "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Apps = make_set(AppDisplayName, 20), ResultCodes = make_set(ResultType, 20) by UserPrincipalName, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | defender | no inputs
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| summarize Attempts = count(), Successes = countif(ErrorCode == 0), Failures = countif(ErrorCode != 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Apps = make_set(Application, 20), ResultCodes = make_set(ErrorCode, 20) by AccountUpn, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | defender | sample values
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| summarize Attempts = count(), Successes = countif(ErrorCode == 0), Failures = countif(ErrorCode != 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Apps = make_set(Application, 20), ResultCodes = make_set(ErrorCode, 20) by AccountUpn, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | defender | sample values + okOnly
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| where ErrorCode == 0
+| summarize Attempts = count(), Successes = countif(ErrorCode == 0), Failures = countif(ErrorCode != 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Apps = make_set(Application, 20), ResultCodes = make_set(ErrorCode, 20) by AccountUpn, IPAddress
+| order by Successes desc, Attempts desc
+=== identity.signin.by-ip | cortex | no inputs
+config timeframe = 7d
+| preset = authentication_story
+| comp count() as attempts, min(_time) as first_seen, max(_time) as last_seen, values(auth_outcome) as outcomes, values(auth_service) as services by auth_identity, action_local_ip, action_remote_ip
+| sort desc attempts
+=== identity.signin.by-ip | cortex | sample values
+config timeframe = 7d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| comp count() as attempts, min(_time) as first_seen, max(_time) as last_seen, values(auth_outcome) as outcomes, values(auth_service) as services by auth_identity, action_local_ip, action_remote_ip
+| sort desc attempts
+=== identity.signin.by-ip | cortex | sample values + okOnly
+config timeframe = 7d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| filter auth_outcome in ("SUCCESS", "sucess")
+| comp count() as attempts, min(_time) as first_seen, max(_time) as last_seen, values(auth_outcome) as outcomes, values(auth_service) as services by auth_identity, action_local_ip, action_remote_ip
+| sort desc attempts
+=== identity.signin.failures | sentinel | no inputs
+SigninLogs
+| where TimeGenerated > ago(24h)
+| extend Failed = ResultType != "0"
+| summarize Failures = countif(Failed), Successes = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), ResultCodes = make_set(ResultType, 20) by IPAddress, UserPrincipalName
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | sentinel | sample values
+SigninLogs
+| where TimeGenerated > ago(24h)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ResultType != "0"
+| summarize Failures = countif(Failed), Successes = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), ResultCodes = make_set(ResultType, 20) by IPAddress, UserPrincipalName
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | sentinel | sample values + spray
+SigninLogs
+| where TimeGenerated > ago(24h)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ResultType != "0"
+| summarize Failures = countif(Failed), Successes = countif(ResultType == "0"), Users = dcount(UserPrincipalName), FailedUsers = dcountif(UserPrincipalName, Failed), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by IPAddress
+| where Failures > 0
+| order by FailedUsers desc, Failures desc
+=== identity.signin.failures | sentinel | sample values + passwordOnly
+SigninLogs
+| where TimeGenerated > ago(24h)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ResultType in ("50126", "50053")
+| summarize Failures = countif(Failed), Successes = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), ResultCodes = make_set(ResultType, 20) by IPAddress, UserPrincipalName
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | sentinel | sample values + nonInteractive
+union SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(24h)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ResultType != "0"
+| summarize Failures = countif(Failed), Successes = countif(ResultType == "0"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), ResultCodes = make_set(ResultType, 20) by IPAddress, UserPrincipalName
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | defender | no inputs
+EntraIdSignInEvents
+| where Timestamp > ago(24h)
+| extend Failed = ErrorCode != 0
+| summarize Failures = countif(Failed), Successes = countif(ErrorCode == 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), ResultCodes = make_set(ErrorCode, 20) by IPAddress, AccountUpn
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | defender | sample values
+EntraIdSignInEvents
+| where Timestamp > ago(24h)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ErrorCode != 0
+| summarize Failures = countif(Failed), Successes = countif(ErrorCode == 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), ResultCodes = make_set(ErrorCode, 20) by IPAddress, AccountUpn
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | defender | sample values + spray
+EntraIdSignInEvents
+| where Timestamp > ago(24h)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ErrorCode != 0
+| summarize Failures = countif(Failed), Successes = countif(ErrorCode == 0), Users = dcount(AccountUpn), FailedUsers = dcountif(AccountUpn, Failed), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by IPAddress
+| where Failures > 0
+| order by FailedUsers desc, Failures desc
+=== identity.signin.failures | defender | sample values + passwordOnly
+EntraIdSignInEvents
+| where Timestamp > ago(24h)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| extend Failed = ErrorCode in (50126, 50053)
+| summarize Failures = countif(Failed), Successes = countif(ErrorCode == 0), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), ResultCodes = make_set(ErrorCode, 20) by IPAddress, AccountUpn
+| where Failures > 0
+| order by Failures desc
+=== identity.signin.failures | cortex | no inputs
+config timeframe = 24h
+| preset = authentication_story
+| alter is_failure = if(auth_outcome = "fail", 1, 0), is_success = if(auth_outcome in ("SUCCESS", "sucess"), 1, 0)
+| comp sum(is_failure) as failures, sum(is_success) as successes, min(_time) as first_seen, max(_time) as last_seen by action_local_ip, action_remote_ip, auth_identity
+| filter failures > 0
+| sort desc failures
+=== identity.signin.failures | cortex | sample values
+config timeframe = 24h
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| alter is_failure = if(auth_outcome = "fail", 1, 0), is_success = if(auth_outcome in ("SUCCESS", "sucess"), 1, 0)
+| comp sum(is_failure) as failures, sum(is_success) as successes, min(_time) as first_seen, max(_time) as last_seen by action_local_ip, action_remote_ip, auth_identity
+| filter failures > 0
+| sort desc failures
+=== identity.signin.failures | cortex | sample values + spray
+config timeframe = 24h
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter action_local_ip in ("203.0.113.10") or action_remote_ip in ("203.0.113.10")
+| alter is_failure = if(auth_outcome = "fail", 1, 0), is_success = if(auth_outcome in ("SUCCESS", "sucess"), 1, 0)
+| comp sum(is_failure) as failures, sum(is_success) as successes, count_distinct(auth_identity) as users, min(_time) as first_seen, max(_time) as last_seen by action_local_ip, action_remote_ip
+| filter failures > 0
+| sort desc users, desc failures
+=== identity.signin.baseline | sentinel | no inputs
+SigninLogs
+| where TimeGenerated > ago(30d)
+| extend InWindow = TimeGenerated > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location, AppDisplayName, UserAgent
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | sentinel | sample values
+SigninLogs
+| where TimeGenerated > ago(30d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| extend InWindow = TimeGenerated > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location, AppDisplayName, UserAgent
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | sentinel | sample values + newOnly
+SigninLogs
+| where TimeGenerated > ago(30d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| extend InWindow = TimeGenerated > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location, AppDisplayName, UserAgent
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| where NewInWindow
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | sentinel | sample values + nonInteractive
+union SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(30d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| extend InWindow = TimeGenerated > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location, AppDisplayName, UserAgent
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | sentinel | sample values + okOnly
+SigninLogs
+| where TimeGenerated > ago(30d)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where ResultType == "0"
+| extend InWindow = TimeGenerated > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by UserPrincipalName, IPAddress, Location, AppDisplayName, UserAgent
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | defender | no inputs
+EntraIdSignInEvents
+| where Timestamp > ago(30d)
+| extend InWindow = Timestamp > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by AccountUpn, IPAddress, Country, Application, OSPlatform, Browser
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | defender | sample values
+EntraIdSignInEvents
+| where Timestamp > ago(30d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| extend InWindow = Timestamp > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by AccountUpn, IPAddress, Country, Application, OSPlatform, Browser
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | defender | sample values + newOnly
+EntraIdSignInEvents
+| where Timestamp > ago(30d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| extend InWindow = Timestamp > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by AccountUpn, IPAddress, Country, Application, OSPlatform, Browser
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| where NewInWindow
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | defender | sample values + okOnly
+EntraIdSignInEvents
+| where Timestamp > ago(30d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where ErrorCode == 0
+| extend InWindow = Timestamp > ago(24h)
+| summarize Before = countif(not(InWindow)), InAlertWindow = countif(InWindow), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by AccountUpn, IPAddress, Country, Application, OSPlatform, Browser
+| extend NewInWindow = Before == 0 and InAlertWindow > 0
+| order by NewInWindow desc, InAlertWindow desc, Before desc
+=== identity.signin.baseline | cortex | no inputs
+config timeframe = 30d
+| preset = authentication_story
+| alter in_window = if(timestamp_diff(current_time(), _time, "HOUR") < 24, 1, 0)
+| comp sum(in_window) as in_alert_window, count() as total, min(_time) as first_seen, max(_time) as last_seen by auth_identity, action_local_ip, action_remote_ip, action_country, auth_client
+| alter before_window = subtract(total, in_alert_window)
+| sort desc in_alert_window
+=== identity.signin.baseline | cortex | sample values
+config timeframe = 30d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| alter in_window = if(timestamp_diff(current_time(), _time, "HOUR") < 24, 1, 0)
+| comp sum(in_window) as in_alert_window, count() as total, min(_time) as first_seen, max(_time) as last_seen by auth_identity, action_local_ip, action_remote_ip, action_country, auth_client
+| alter before_window = subtract(total, in_alert_window)
+| sort desc in_alert_window
+=== identity.signin.baseline | cortex | sample values + newOnly
+config timeframe = 30d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| alter in_window = if(timestamp_diff(current_time(), _time, "HOUR") < 24, 1, 0)
+| comp sum(in_window) as in_alert_window, count() as total, min(_time) as first_seen, max(_time) as last_seen by auth_identity, action_local_ip, action_remote_ip, action_country, auth_client
+| alter before_window = subtract(total, in_alert_window)
+| filter before_window = 0
+| sort desc in_alert_window
+=== identity.signin.baseline | cortex | sample values + okOnly
+config timeframe = 30d
+| preset = authentication_story
+| filter auth_identity in ("jane.doe@contoso.com")
+| filter auth_outcome in ("SUCCESS", "sucess")
+| alter in_window = if(timestamp_diff(current_time(), _time, "HOUR") < 24, 1, 0)
+| comp sum(in_window) as in_alert_window, count() as total, min(_time) as first_seen, max(_time) as last_seen by auth_identity, action_local_ip, action_remote_ip, action_country, auth_client
+| alter before_window = subtract(total, in_alert_window)
+| sort desc in_alert_window
+=== identity.account.changes | sentinel | no inputs
+AuditLogs
+| where TimeGenerated > ago(7d)
+| where OperationName has_any ("security info", "Reset password", "Reset user password", "Change user password", "Change password", "Strong Authentication", "Add member to role", "Add eligible member to role", "Remove member from role", "StsRefreshTokenValidFrom")
+| project TimeGenerated, OperationName, Result, ResultReason, Actor = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName), ActorIP = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].userPrincipalName), TargetName = tostring(TargetResources[0].displayName), Changes = TargetResources[0].modifiedProperties, CorrelationId
+| order by TimeGenerated desc
+=== identity.account.changes | sentinel | sample values
+AuditLogs
+| where TimeGenerated > ago(7d)
+| where OperationName has_any ("security info", "Reset password", "Reset user password", "Change user password", "Change password", "Strong Authentication", "Add member to role", "Add eligible member to role", "Remove member from role", "StsRefreshTokenValidFrom")
+| where tostring(InitiatedBy.user.userPrincipalName) in~ ("jane.doe@contoso.com") or tostring(TargetResources) has_any ("jane.doe@contoso.com")
+| where tostring(InitiatedBy.user.ipAddress) in ("203.0.113.10")
+| project TimeGenerated, OperationName, Result, ResultReason, Actor = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName), ActorIP = tostring(InitiatedBy.user.ipAddress), Target = tostring(TargetResources[0].userPrincipalName), TargetName = tostring(TargetResources[0].displayName), Changes = TargetResources[0].modifiedProperties, CorrelationId
+| order by TimeGenerated desc
+=== identity.account.changes | defender | no inputs
+CloudAppEvents
+| where Timestamp > ago(7d)
+| where ActionType has_any ("password", "member to role", "member from role", "StsRefreshTokenValidFrom", "Strong Authentication") or (ActionType == "Update user." and RawEventData has "StrongAuthenticationPhoneAppDetail")
+| project Timestamp, ActionType, Application, AccountDisplayName, IPAddress, CountryCode, ObjectName, RawEventData
+| order by Timestamp desc
+=== identity.account.changes | defender | sample values
+CloudAppEvents
+| where Timestamp > ago(7d)
+| where ActionType has_any ("password", "member to role", "member from role", "StsRefreshTokenValidFrom", "Strong Authentication") or (ActionType == "Update user." and RawEventData has "StrongAuthenticationPhoneAppDetail")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project Timestamp, ActionType, Application, AccountDisplayName, IPAddress, CountryCode, ObjectName, RawEventData
+| order by Timestamp desc
+=== identity.app.consent | sentinel | no inputs
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Consent to application", "Add delegated permission grant", "Add app role assignment grant to user", "Add app role assignment to service principal", "Add service principal", "Certificates and secrets management", "Add owner to application", "Add owner to service principal")
+| project TimeGenerated, OperationName, Result, Actor = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName), ActorIP = tostring(InitiatedBy.user.ipAddress), TargetName = tostring(TargetResources[0].displayName), Changes = TargetResources[0].modifiedProperties, CorrelationId
+| order by TimeGenerated desc
+=== identity.app.consent | sentinel | sample values
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName has_any ("Consent to application", "Add delegated permission grant", "Add app role assignment grant to user", "Add app role assignment to service principal", "Add service principal", "Certificates and secrets management", "Add owner to application", "Add owner to service principal")
+| where tostring(InitiatedBy.user.userPrincipalName) in~ ("jane.doe@contoso.com") or tostring(TargetResources) has_any ("jane.doe@contoso.com")
+| where tostring(TargetResources) has_any ("Contoso Mailer")
+| project TimeGenerated, OperationName, Result, Actor = tostring(InitiatedBy.user.userPrincipalName), ActorApp = tostring(InitiatedBy.app.displayName), ActorIP = tostring(InitiatedBy.user.ipAddress), TargetName = tostring(TargetResources[0].displayName), Changes = TargetResources[0].modifiedProperties, CorrelationId
+| order by TimeGenerated desc
+=== identity.app.consent | defender | no inputs
+CloudAppEvents
+| where Timestamp > ago(30d)
+| where ActionType has_any ("Consent to application", "Add delegated permission grant", "Add app role assignment grant to user", "Add app role assignment to service principal", "Add service principal", "Certificates and secrets management", "Add owner to application", "Add owner to service principal")
+| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, ObjectName, ActivityObjects, RawEventData
+| order by Timestamp desc
+=== identity.app.consent | defender | sample values
+CloudAppEvents
+| where Timestamp > ago(30d)
+| where ActionType has_any ("Consent to application", "Add delegated permission grant", "Add app role assignment grant to user", "Add app role assignment to service principal", "Add service principal", "Certificates and secrets management", "Add owner to application", "Add owner to service principal")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where RawEventData has_any ("Contoso Mailer") or ObjectName has_any ("Contoso Mailer")
+| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, ObjectName, ActivityObjects, RawEventData
+| order by Timestamp desc
+=== email.message.trace | sentinel | no inputs
+EmailEvents
+| where TimeGenerated > ago(7d)
+| project TimeGenerated, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by TimeGenerated desc
+=== email.message.trace | sentinel | sample values
+EmailEvents
+| where TimeGenerated > ago(7d)
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where RecipientEmailAddress in~ ("jane.doe@contoso.com")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where TimeGenerated > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| project TimeGenerated, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by TimeGenerated desc
+=== email.message.trace | sentinel | sample values + delivered
+EmailEvents
+| where TimeGenerated > ago(7d)
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where RecipientEmailAddress in~ ("jane.doe@contoso.com")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where TimeGenerated > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where DeliveryAction in ("Delivered", "Junked")
+| project TimeGenerated, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by TimeGenerated desc
+=== email.message.trace | defender | no inputs
+EmailEvents
+| where Timestamp > ago(7d)
+| project Timestamp, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by Timestamp desc
+=== email.message.trace | defender | sample values
+EmailEvents
+| where Timestamp > ago(7d)
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where RecipientEmailAddress in~ ("jane.doe@contoso.com")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where Timestamp > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| project Timestamp, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by Timestamp desc
+=== email.message.trace | defender | sample values + delivered
+EmailEvents
+| where Timestamp > ago(7d)
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where RecipientEmailAddress in~ ("jane.doe@contoso.com")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where Timestamp > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where DeliveryAction in ("Delivered", "Junked")
+| project Timestamp, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
+| order by Timestamp desc
+=== email.message.recipients | sentinel | no inputs
+EmailEvents
+| where TimeGenerated > ago(7d)
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(TimeGenerated) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | sentinel | sample values
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where TimeGenerated > ago(7d)
+| where NetworkMessageId in ("00000000-1111-2222-3333-444444444444")
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where TimeGenerated > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where TimeGenerated > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(TimeGenerated) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | sentinel | sample values + cluster
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where TimeGenerated > ago(7d)
+| where EmailClusterId in ((EmailEvents | where TimeGenerated > ago(7d) | where NetworkMessageId in ("00000000-1111-2222-3333-444444444444") | project EmailClusterId))
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where TimeGenerated > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where TimeGenerated > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(TimeGenerated) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | sentinel | sample values + perRecipient
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where TimeGenerated > ago(7d)
+| where NetworkMessageId in ("00000000-1111-2222-3333-444444444444")
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where TimeGenerated > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where TimeGenerated > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| project TimeGenerated, RecipientEmailAddress, SenderFromAddress, Subject, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, NetworkMessageId
+| order by RecipientEmailAddress asc, TimeGenerated asc
+=== email.message.recipients | defender | no inputs
+EmailEvents
+| where Timestamp > ago(7d)
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(Timestamp) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | defender | sample values
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where Timestamp > ago(7d)
+| where NetworkMessageId in ("00000000-1111-2222-3333-444444444444")
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where Timestamp > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where Timestamp > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(Timestamp) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | defender | sample values + cluster
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where Timestamp > ago(7d)
+| where EmailClusterId in ((EmailEvents | where Timestamp > ago(7d) | where NetworkMessageId in ("00000000-1111-2222-3333-444444444444") | project EmailClusterId))
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where Timestamp > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where Timestamp > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| summarize Messages = count(), Recipients = dcount(RecipientEmailAddress), RecipientList = make_set(RecipientEmailAddress, 500), Delivery = make_set(DeliveryAction), Locations = make_set(LatestDeliveryLocation), FirstSeen = min(Timestamp) by SenderFromAddress, Subject
+| order by Recipients desc
+=== email.message.recipients | defender | sample values + perRecipient
+// NOT filtered by the MD5 values of Attachment SHA-256: this query has no place for it
+// NOT filtered by the SHA1 values of Attachment SHA-256: this query has no place for it
+EmailEvents
+| where Timestamp > ago(7d)
+| where NetworkMessageId in ("00000000-1111-2222-3333-444444444444")
+| where SenderFromAddress in~ ("billing@example.net") or SenderMailFromAddress in~ ("billing@example.net")
+| where Subject contains "Invoice overdue"
+| where NetworkMessageId in ((EmailUrlInfo | where Timestamp > ago(7d) | where Url in~ ("https://example.com/login") or UrlDomain in~ ("example.com") | project NetworkMessageId))
+| where NetworkMessageId in ((EmailAttachmentInfo | where Timestamp > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
+| project Timestamp, RecipientEmailAddress, SenderFromAddress, Subject, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, NetworkMessageId
+| order by RecipientEmailAddress asc, Timestamp asc
+=== email.url.clicks | sentinel | no inputs
+UrlClickEvents
+| where TimeGenerated > ago(7d)
+| project TimeGenerated, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by TimeGenerated desc
+=== email.url.clicks | sentinel | sample values
+UrlClickEvents
+| where TimeGenerated > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where Url in~ ("https://example.com/login") or Url has_any ("example.com")
+| project TimeGenerated, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by TimeGenerated desc
+=== email.url.clicks | sentinel | sample values + allowed
+UrlClickEvents
+| where TimeGenerated > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where Url in~ ("https://example.com/login") or Url has_any ("example.com")
+| where ActionType == "ClickAllowed" or tobool(IsClickedThrough) == true
+| project TimeGenerated, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by TimeGenerated desc
+=== email.url.clicks | defender | no inputs
+UrlClickEvents
+| where Timestamp > ago(7d)
+| project Timestamp, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by Timestamp desc
+=== email.url.clicks | defender | sample values
+UrlClickEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where Url in~ ("https://example.com/login") or Url has_any ("example.com")
+| project Timestamp, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by Timestamp desc
+=== email.url.clicks | defender | sample values + allowed
+UrlClickEvents
+| where Timestamp > ago(7d)
+| where AccountUpn in~ ("jane.doe@contoso.com")
+| where Url in~ ("https://example.com/login") or Url has_any ("example.com")
+| where ActionType == "ClickAllowed" or tobool(IsClickedThrough) == true
+| project Timestamp, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
+| order by Timestamp desc
+=== email.mailbox.rules | sentinel | no inputs
+OfficeActivity
+| where TimeGenerated > ago(30d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| project TimeGenerated, UserId, Operation, OfficeObjectId, Parameters, OperationProperties, ClientIP, ResultStatus
+| order by TimeGenerated desc
+=== email.mailbox.rules | sentinel | sample values
+OfficeActivity
+| where TimeGenerated > ago(30d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| where UserId in~ ("jane.doe@contoso.com") or MailboxOwnerUPN in~ ("jane.doe@contoso.com") or OfficeObjectId has_any ("jane.doe@contoso.com")
+| where ClientIP has_any ("203.0.113.10")
+| project TimeGenerated, UserId, Operation, OfficeObjectId, Parameters, OperationProperties, ClientIP, ResultStatus
+| order by TimeGenerated desc
+=== email.mailbox.rules | sentinel | sample values + forwardOnly
+OfficeActivity
+| where TimeGenerated > ago(30d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| where UserId in~ ("jane.doe@contoso.com") or MailboxOwnerUPN in~ ("jane.doe@contoso.com") or OfficeObjectId has_any ("jane.doe@contoso.com")
+| where ClientIP has_any ("203.0.113.10")
+| where Parameters has_any ("ForwardTo", "RedirectTo", "ForwardAsAttachmentTo", "ForwardingSmtpAddress", "ForwardingAddress")
+| project TimeGenerated, UserId, Operation, OfficeObjectId, Parameters, OperationProperties, ClientIP, ResultStatus
+| order by TimeGenerated desc
+=== email.mailbox.rules | defender | no inputs
+CloudAppEvents
+| where Timestamp > ago(30d)
+| where ActionType in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| project Timestamp, AccountDisplayName, ActionType, IPAddress, CountryCode, ObjectName, Parameters = RawEventData.Parameters, RawEventData
+| order by Timestamp desc
+=== email.mailbox.rules | defender | sample values
+CloudAppEvents
+| where Timestamp > ago(30d)
+| where ActionType in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project Timestamp, AccountDisplayName, ActionType, IPAddress, CountryCode, ObjectName, Parameters = RawEventData.Parameters, RawEventData
+| order by Timestamp desc
+=== email.mailbox.rules | defender | sample values + forwardOnly
+CloudAppEvents
+| where Timestamp > ago(30d)
+| where ActionType in~ ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| where tostring(RawEventData.Parameters) has_any ("ForwardTo", "RedirectTo", "ForwardAsAttachmentTo", "ForwardingSmtpAddress", "ForwardingAddress")
+| project Timestamp, AccountDisplayName, ActionType, IPAddress, CountryCode, ObjectName, Parameters = RawEventData.Parameters, RawEventData
+| order by Timestamp desc
+=== endpoint.process.tree | sentinel | no inputs
+DeviceProcessEvents
+| where TimeGenerated > ago(24h)
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessParentFileName, InitiatingProcessParentId, InitiatingProcessFileName, InitiatingProcessId, InitiatingProcessCommandLine, FileName, ProcessId, ProcessCommandLine, SHA256
+| order by DeviceName asc, TimeGenerated asc
+=== endpoint.process.tree | sentinel | sample values
+DeviceProcessEvents
+| where TimeGenerated > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where FileName in~ ("powershell.exe") or InitiatingProcessFileName in~ ("powershell.exe") or InitiatingProcessParentFileName in~ ("powershell.exe")
+| where tostring(ProcessId) in ("4242") or tostring(InitiatingProcessId) in ("4242") or tostring(InitiatingProcessParentId) in ("4242")
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessParentFileName, InitiatingProcessParentId, InitiatingProcessFileName, InitiatingProcessId, InitiatingProcessCommandLine, FileName, ProcessId, ProcessCommandLine, SHA256
+| order by DeviceName asc, TimeGenerated asc
+=== endpoint.process.tree | sentinel | sample values + winEvents
+// NOT filtered by Process IDs: this query has no place for it
+SecurityEvent
+| where TimeGenerated > ago(24h)
+| where EventID == 4688
+| where Computer has_any ("ws-001")
+| where NewProcessName has_any ("powershell.exe") or ParentProcessName has_any ("powershell.exe")
+| project TimeGenerated, Computer, Account, ParentProcessName, ProcessId, NewProcessName, NewProcessId, CommandLine
+| order by Computer asc, TimeGenerated asc
+=== endpoint.process.tree | defender | no inputs
+DeviceProcessEvents
+| where Timestamp > ago(24h)
+| project Timestamp, DeviceName, AccountName, InitiatingProcessParentFileName, InitiatingProcessParentId, InitiatingProcessFileName, InitiatingProcessId, InitiatingProcessCommandLine, FileName, ProcessId, ProcessCommandLine, SHA256
+| order by DeviceName asc, Timestamp asc
+=== endpoint.process.tree | defender | sample values
+DeviceProcessEvents
+| where Timestamp > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where FileName in~ ("powershell.exe") or InitiatingProcessFileName in~ ("powershell.exe") or InitiatingProcessParentFileName in~ ("powershell.exe")
+| where tostring(ProcessId) in ("4242") or tostring(InitiatingProcessId) in ("4242") or tostring(InitiatingProcessParentId) in ("4242")
+| project Timestamp, DeviceName, AccountName, InitiatingProcessParentFileName, InitiatingProcessParentId, InitiatingProcessFileName, InitiatingProcessId, InitiatingProcessCommandLine, FileName, ProcessId, ProcessCommandLine, SHA256
+| order by DeviceName asc, Timestamp asc
+=== endpoint.process.tree | cortex | no inputs
+config timeframe = 24h
+| dataset = xdr_data
+| filter event_type = ENUM.PROCESS and event_sub_type = ENUM.PROCESS_START
+| fields _time, agent_hostname, actor_effective_username, causality_actor_process_image_name, actor_process_image_name, actor_process_os_pid, actor_process_image_command_line, action_process_image_name, action_process_os_pid, action_process_image_command_line, action_process_image_sha256
+| sort asc agent_hostname, asc _time
+=== endpoint.process.tree | cortex | sample values
+config timeframe = 24h
+| dataset = xdr_data
+| filter event_type = ENUM.PROCESS and event_sub_type = ENUM.PROCESS_START
+| filter agent_hostname in ("ws-001")
+| filter action_process_image_name in ("powershell.exe") or actor_process_image_name in ("powershell.exe") or causality_actor_process_image_name in ("powershell.exe")
+| filter to_string(action_process_os_pid) in ("4242") or to_string(actor_process_os_pid) in ("4242")
+| fields _time, agent_hostname, actor_effective_username, causality_actor_process_image_name, actor_process_image_name, actor_process_os_pid, actor_process_image_command_line, action_process_image_name, action_process_os_pid, action_process_image_command_line, action_process_image_sha256
+| sort asc agent_hostname, asc _time
+=== endpoint.process.commandline | sentinel | no inputs
+DeviceProcessEvents
+| where TimeGenerated > ago(7d)
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by TimeGenerated desc
+=== endpoint.process.commandline | sentinel | sample values
+DeviceProcessEvents
+| where TimeGenerated > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine has_any ("mimikatz", "sekurlsa")
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by TimeGenerated desc
+=== endpoint.process.commandline | sentinel | sample values + allTerms
+DeviceProcessEvents
+| where TimeGenerated > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine has_all ("mimikatz", "sekurlsa")
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by TimeGenerated desc
+=== endpoint.process.commandline | sentinel | sample values + partial
+DeviceProcessEvents
+| where TimeGenerated > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine contains "mimikatz" or ProcessCommandLine contains "sekurlsa"
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by TimeGenerated desc
+=== endpoint.process.commandline | sentinel | sample values + winEvents
+SecurityEvent
+| where TimeGenerated > ago(7d)
+| where EventID == 4688
+| where Computer has_any ("ws-001")
+| where Account has_any ("jsmith")
+| where CommandLine has_any ("mimikatz", "sekurlsa")
+| where CommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project TimeGenerated, Computer, Account, ParentProcessName, NewProcessName, CommandLine
+| order by TimeGenerated desc
+=== endpoint.process.commandline | defender | no inputs
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by Timestamp desc
+=== endpoint.process.commandline | defender | sample values
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine has_any ("mimikatz", "sekurlsa")
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by Timestamp desc
+=== endpoint.process.commandline | defender | sample values + allTerms
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine has_all ("mimikatz", "sekurlsa")
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by Timestamp desc
+=== endpoint.process.commandline | defender | sample values + partial
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where ProcessCommandLine contains "mimikatz" or ProcessCommandLine contains "sekurlsa"
+| where ProcessCommandLine matches regex "(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, FileName, ProcessCommandLine, FolderPath, SHA256
+| order by Timestamp desc
+=== endpoint.process.commandline | cortex | no inputs
+config timeframe = 7d
+| dataset = xdr_data
+| filter event_type = ENUM.PROCESS and event_sub_type = ENUM.PROCESS_START
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_name, action_process_image_command_line, action_process_image_path, action_process_image_sha256
+| sort desc _time
+=== endpoint.process.commandline | cortex | sample values
+config timeframe = 7d
+| dataset = xdr_data
+| filter event_type = ENUM.PROCESS and event_sub_type = ENUM.PROCESS_START
+| filter agent_hostname in ("ws-001")
+| filter actor_effective_username contains "jsmith"
+| filter action_process_image_command_line contains "mimikatz" or action_process_image_command_line contains "sekurlsa"
+| filter action_process_image_command_line ~= "(?i)-enc\s+[a-z0-9+/=]{20,}"
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_name, action_process_image_command_line, action_process_image_path, action_process_image_sha256
+| sort desc _time
+=== endpoint.process.commandline | cortex | sample values + allTerms
+config timeframe = 7d
+| dataset = xdr_data
+| filter event_type = ENUM.PROCESS and event_sub_type = ENUM.PROCESS_START
+| filter agent_hostname in ("ws-001")
+| filter actor_effective_username contains "jsmith"
+| filter action_process_image_command_line contains "mimikatz" and action_process_image_command_line contains "sekurlsa"
+| filter action_process_image_command_line ~= "(?i)-enc\s+[a-z0-9+/=]{20,}"
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_name, action_process_image_command_line, action_process_image_path, action_process_image_sha256
+| sort desc _time
+=== endpoint.file.by-hash | sentinel | no inputs
+union withsource=SourceTable DeviceFileEvents, DeviceProcessEvents, DeviceImageLoadEvents, DeviceEvents
+| where TimeGenerated > ago(30d)
+| summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Actions = make_set(ActionType, 10), Paths = make_set(FolderPath, 10), RunBy = make_set(InitiatingProcessFileName, 10) by DeviceName, FileName, SHA1, SHA256, SourceTable
+| order by FirstSeen asc
+=== endpoint.file.by-hash | sentinel | sample values
+union withsource=SourceTable DeviceFileEvents, DeviceProcessEvents, DeviceImageLoadEvents, DeviceEvents
+| where TimeGenerated > ago(30d)
+| where DeviceName has_any ("ws-001")
+| where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or SHA1 in~ ("da39a3ee5e6b4b0d3255bfef95601890afd80709") or MD5 in~ ("d41d8cd98f00b204e9800998ecf8427e") or InitiatingProcessSHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or InitiatingProcessSHA1 in~ ("da39a3ee5e6b4b0d3255bfef95601890afd80709") or InitiatingProcessMD5 in~ ("d41d8cd98f00b204e9800998ecf8427e")
+| summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Actions = make_set(ActionType, 10), Paths = make_set(FolderPath, 10), RunBy = make_set(InitiatingProcessFileName, 10) by DeviceName, FileName, SHA1, SHA256, SourceTable
+| order by FirstSeen asc
+=== endpoint.file.by-hash | defender | no inputs
+union withsource=SourceTable DeviceFileEvents, DeviceProcessEvents, DeviceImageLoadEvents, DeviceEvents
+| where Timestamp > ago(30d)
+| summarize Events = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Actions = make_set(ActionType, 10), Paths = make_set(FolderPath, 10), RunBy = make_set(InitiatingProcessFileName, 10) by DeviceName, FileName, SHA1, SHA256, SourceTable
+| order by FirstSeen asc
+=== endpoint.file.by-hash | defender | sample values
+union withsource=SourceTable DeviceFileEvents, DeviceProcessEvents, DeviceImageLoadEvents, DeviceEvents
+| where Timestamp > ago(30d)
+| where DeviceName has_any ("ws-001")
+| where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or SHA1 in~ ("da39a3ee5e6b4b0d3255bfef95601890afd80709") or MD5 in~ ("d41d8cd98f00b204e9800998ecf8427e") or InitiatingProcessSHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or InitiatingProcessSHA1 in~ ("da39a3ee5e6b4b0d3255bfef95601890afd80709") or InitiatingProcessMD5 in~ ("d41d8cd98f00b204e9800998ecf8427e")
+| summarize Events = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Actions = make_set(ActionType, 10), Paths = make_set(FolderPath, 10), RunBy = make_set(InitiatingProcessFileName, 10) by DeviceName, FileName, SHA1, SHA256, SourceTable
+| order by FirstSeen asc
+=== endpoint.file.by-hash | cortex | no inputs
+config timeframe = 30d
+| dataset = xdr_data
+| comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_file_path) as file_paths, values(action_process_image_path) as process_paths, values(actor_process_image_name) as run_by by agent_hostname
+| sort asc first_seen
+=== endpoint.file.by-hash | cortex | sample values
+// NOT filtered by the SHA1 values of File hashes: this query has no place for it
+config timeframe = 30d
+| dataset = xdr_data
+| filter agent_hostname in ("ws-001")
+| filter action_file_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_process_image_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_module_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or actor_process_image_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_file_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or action_process_image_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or action_module_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or actor_process_image_md5 in ("d41d8cd98f00b204e9800998ecf8427e")
+| comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_file_path) as file_paths, values(action_process_image_path) as process_paths, values(actor_process_image_name) as run_by by agent_hostname
+| sort asc first_seen
+=== endpoint.network.by-indicator | sentinel | no inputs
+DeviceNetworkEvents
+| where TimeGenerated > ago(7d)
+| summarize Connections = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Actions = make_set(ActionType, 10), Ports = make_set(RemotePort, 20), CommandLines = make_set(InitiatingProcessCommandLine, 5) by DeviceName, InitiatingProcessFileName, InitiatingProcessAccountName, RemoteIP, RemoteUrl
+| order by FirstSeen asc
+=== endpoint.network.by-indicator | sentinel | sample values
+DeviceNetworkEvents
+| where TimeGenerated > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where RemoteIP in ("203.0.113.10") or RemoteUrl has_any ("example.com") or RemoteUrl has_any ("https://example.com/login")
+| summarize Connections = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Actions = make_set(ActionType, 10), Ports = make_set(RemotePort, 20), CommandLines = make_set(InitiatingProcessCommandLine, 5) by DeviceName, InitiatingProcessFileName, InitiatingProcessAccountName, RemoteIP, RemoteUrl
+| order by FirstSeen asc
+=== endpoint.network.by-indicator | defender | no inputs
+DeviceNetworkEvents
+| where Timestamp > ago(7d)
+| summarize Connections = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Actions = make_set(ActionType, 10), Ports = make_set(RemotePort, 20), CommandLines = make_set(InitiatingProcessCommandLine, 5) by DeviceName, InitiatingProcessFileName, InitiatingProcessAccountName, RemoteIP, RemoteUrl
+| order by FirstSeen asc
+=== endpoint.network.by-indicator | defender | sample values
+DeviceNetworkEvents
+| where Timestamp > ago(7d)
+| where DeviceName has_any ("ws-001")
+| where RemoteIP in ("203.0.113.10") or RemoteUrl has_any ("example.com") or RemoteUrl has_any ("https://example.com/login")
+| summarize Connections = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Actions = make_set(ActionType, 10), Ports = make_set(RemotePort, 20), CommandLines = make_set(InitiatingProcessCommandLine, 5) by DeviceName, InitiatingProcessFileName, InitiatingProcessAccountName, RemoteIP, RemoteUrl
+| order by FirstSeen asc
+=== endpoint.network.by-indicator | cortex | no inputs
+config timeframe = 7d
+| dataset = xdr_data
+| filter action_remote_ip != null or action_external_hostname != null or dns_query_name != null
+| comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_remote_port) as ports by agent_hostname, actor_process_image_name, actor_effective_username, action_remote_ip, action_external_hostname, dns_query_name
+| sort asc first_seen
+=== endpoint.network.by-indicator | cortex | sample values
+// NOT filtered by URLs: this query has no place for it
+config timeframe = 7d
+| dataset = xdr_data
+| filter agent_hostname in ("ws-001")
+| filter action_remote_ip != null or action_external_hostname != null or dns_query_name != null
+| filter action_remote_ip in ("203.0.113.10") or action_external_hostname contains "example.com" or dns_query_name contains "example.com"
+| comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_remote_port) as ports by agent_hostname, actor_process_image_name, actor_effective_username, action_remote_ip, action_external_hostname, dns_query_name
+| sort asc first_seen
+=== endpoint.persistence.changes | sentinel | no inputs
+union
+(DeviceEvents | where TimeGenerated > ago(7d) | where ActionType == "ScheduledTaskCreated"),
+(DeviceRegistryEvents | where TimeGenerated > ago(7d) | where ActionType == "RegistryValueSet" | where RegistryKey has_any (@"\CurrentVersion\Run", @"\CurrentVersion\RunOnce", @"\CurrentControlSet\Services"))
+| project TimeGenerated, DeviceName, ActionType, RegistryKey, RegistryValueName, RegistryValueData, FileName, AdditionalFields, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine
+| order by TimeGenerated desc
+=== endpoint.persistence.changes | sentinel | sample values
+union
+(DeviceEvents | where TimeGenerated > ago(7d) | where ActionType == "ScheduledTaskCreated"),
+(DeviceRegistryEvents | where TimeGenerated > ago(7d) | where ActionType == "RegistryValueSet" | where RegistryKey has_any (@"\CurrentVersion\Run", @"\CurrentVersion\RunOnce", @"\CurrentControlSet\Services"))
+| where DeviceName has_any ("ws-001")
+| project TimeGenerated, DeviceName, ActionType, RegistryKey, RegistryValueName, RegistryValueData, FileName, AdditionalFields, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine
+| order by TimeGenerated desc
+=== endpoint.persistence.changes | sentinel | sample values + winEvents
+SecurityEvent
+| where TimeGenerated > ago(7d)
+| where EventID in (4697, 4698, 4702)
+| where Computer has_any ("ws-001")
+| project TimeGenerated, Computer, EventID, Activity, SubjectAccount, ServiceName, ServiceFileName, EventData
+| order by TimeGenerated desc
+=== endpoint.persistence.changes | defender | no inputs
+union
+(DeviceEvents | where Timestamp > ago(7d) | where ActionType == "ScheduledTaskCreated"),
+(DeviceRegistryEvents | where Timestamp > ago(7d) | where ActionType == "RegistryValueSet" | where RegistryKey has_any (@"\CurrentVersion\Run", @"\CurrentVersion\RunOnce", @"\CurrentControlSet\Services"))
+| project Timestamp, DeviceName, ActionType, RegistryKey, RegistryValueName, RegistryValueData, FileName, AdditionalFields, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine
+| order by Timestamp desc
+=== endpoint.persistence.changes | defender | sample values
+union
+(DeviceEvents | where Timestamp > ago(7d) | where ActionType == "ScheduledTaskCreated"),
+(DeviceRegistryEvents | where Timestamp > ago(7d) | where ActionType == "RegistryValueSet" | where RegistryKey has_any (@"\CurrentVersion\Run", @"\CurrentVersion\RunOnce", @"\CurrentControlSet\Services"))
+| where DeviceName has_any ("ws-001")
+| project Timestamp, DeviceName, ActionType, RegistryKey, RegistryValueName, RegistryValueData, FileName, AdditionalFields, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine
+| order by Timestamp desc
+=== endpoint.persistence.changes | cortex | no inputs
+config timeframe = 7d
+| dataset = xdr_data
+| filter action_registry_key_name contains "\CurrentVersion\Run" or action_registry_key_name contains "\CurrentControlSet\Services" or action_evtlog_event_id in (4697, 4698, 4702) or (action_process_image_name in ("schtasks.exe", "sc.exe") and action_process_image_command_line contains "create")
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, actor_process_image_command_line, action_registry_key_name, action_registry_value_name, action_registry_data, action_evtlog_event_id, action_evtlog_message, action_process_image_command_line
+| sort desc _time
+=== endpoint.persistence.changes | cortex | sample values
+config timeframe = 7d
+| dataset = xdr_data
+| filter agent_hostname in ("ws-001")
+| filter action_registry_key_name contains "\CurrentVersion\Run" or action_registry_key_name contains "\CurrentControlSet\Services" or action_evtlog_event_id in (4697, 4698, 4702) or (action_process_image_name in ("schtasks.exe", "sc.exe") and action_process_image_command_line contains "create")
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, actor_process_image_command_line, action_registry_key_name, action_registry_value_name, action_registry_data, action_evtlog_event_id, action_evtlog_message, action_process_image_command_line
+| sort desc _time
+=== network.traffic.by-indicator | sentinel | no inputs
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| project TimeGenerated, DeviceVendor, DeviceProduct, DeviceAction, Activity, SourceIP, SourcePort, DestinationIP, DestinationPort, Protocol, DestinationHostName, RequestURL, SourceUserName, SentBytes, ReceivedBytes
+| order by TimeGenerated desc
+=== network.traffic.by-indicator | sentinel | sample values
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| where SourceIP in ("203.0.113.10") or DestinationIP in ("203.0.113.10") or DestinationHostName has_any ("example.com") or RequestURL has_any ("example.com") or RequestURL has_any ("https://example.com/login")
+| project TimeGenerated, DeviceVendor, DeviceProduct, DeviceAction, Activity, SourceIP, SourcePort, DestinationIP, DestinationPort, Protocol, DestinationHostName, RequestURL, SourceUserName, SentBytes, ReceivedBytes
+| order by TimeGenerated desc
+=== network.traffic.by-indicator | sentinel | sample values + allowedOnly
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| where SourceIP in ("203.0.113.10") or DestinationIP in ("203.0.113.10") or DestinationHostName has_any ("example.com") or RequestURL has_any ("example.com") or RequestURL has_any ("https://example.com/login")
+| where not(DeviceAction has_any ("deny", "denied", "drop", "dropped", "block", "blocked", "reset-both", "reset-client", "reset-server"))
+| project TimeGenerated, DeviceVendor, DeviceProduct, DeviceAction, Activity, SourceIP, SourcePort, DestinationIP, DestinationPort, Protocol, DestinationHostName, RequestURL, SourceUserName, SentBytes, ReceivedBytes
+| order by TimeGenerated desc
+=== network.traffic.by-indicator | cortex | no inputs
+config timeframe = 24h
+| preset = network_story
+| fields _time, _vendor, _product, agent_hostname, action_local_ip, action_remote_ip, action_remote_port, action_external_hostname
+| sort desc _time
+=== network.traffic.by-indicator | cortex | sample values
+// NOT filtered by URLs: this query has no place for it
+config timeframe = 24h
+| preset = network_story
+| filter action_remote_ip in ("203.0.113.10") or action_local_ip in ("203.0.113.10") or action_external_hostname contains "example.com"
+| fields _time, _vendor, _product, agent_hostname, action_local_ip, action_remote_ip, action_remote_port, action_external_hostname
+| sort desc _time
+=== search.any.keyword | sentinel | no inputs
+union withsource=SourceTable *
+| where TimeGenerated > ago(24h)
+| summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceTable
+| order by Events desc
+=== search.any.keyword | sentinel | sample values
+search "mimikatz" or "sekurlsa"
+| where TimeGenerated > ago(24h)
+| summarize Events = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceTable = $table
+| order by Events desc
+=== search.any.keyword | sentinel | sample values + rows
+search "mimikatz" or "sekurlsa"
+| where TimeGenerated > ago(24h)
+| take 1000
+=== search.any.keyword | defender | no inputs
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceLogonEvents, DeviceRegistryEvents, DeviceEvents, EmailEvents, EmailUrlInfo, UrlClickEvents, CloudAppEvents, EntraIdSignInEvents, IdentityLogonEvents
+| where Timestamp > ago(24h)
+| summarize Events = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by SourceTable
+| order by Events desc
+=== search.any.keyword | defender | sample values
+search in (DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceLogonEvents, DeviceRegistryEvents, DeviceEvents, EmailEvents, EmailUrlInfo, UrlClickEvents, CloudAppEvents, EntraIdSignInEvents, IdentityLogonEvents) "mimikatz" or "sekurlsa"
+| where Timestamp > ago(24h)
+| summarize Events = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by SourceTable = $table
+| order by Events desc
+=== search.any.keyword | defender | sample values + rows
+search in (DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceLogonEvents, DeviceRegistryEvents, DeviceEvents, EmailEvents, EmailUrlInfo, UrlClickEvents, CloudAppEvents, EntraIdSignInEvents, IdentityLogonEvents) "mimikatz" or "sekurlsa"
+| where Timestamp > ago(24h)
+| take 1000
+=== search.any.keyword | cortex | no inputs
+config timeframe = 24h
+| dataset = xdr_data
+| comp count() as events, min(_time) as first_seen, max(_time) as last_seen by _vendor, _product
+=== search.any.keyword | cortex | sample values
+config timeframe = 24h
+| search "mimikatz", "sekurlsa" mode=all

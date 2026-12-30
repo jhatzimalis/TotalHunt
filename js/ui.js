@@ -128,7 +128,7 @@ function openRecipe(id, carry = false) {
 
 // === JS: Recipe Page ===
 function renderAll() {
-    if(!app.recipes.has(app.recipeId)) app.recipeId = app.recipes.keys().next().value || '';
+    if(!app.recipes.has(app.recipeId)) app.recipeId = app.recipes.has(START_RECIPE) ? START_RECIPE : app.recipes.keys().next().value || '';
     renderRecipeList(); renderRecipe();
 }
 
@@ -146,7 +146,7 @@ function renderPlatforms() {
     const { recipe } = current(), chosen = platformOf(recipe), box = byId('platform-tabs');
     keepFocus(box, () => box.replaceChildren(...Object.entries(PLATFORMS).map(([id, p]) => h('button', {
         class: 'platform-tab', 'data-key': `platform:${id}`, 'aria-pressed': String(id === chosen), disabled: !recipe.variants[id],
-        title: recipe.variants[id] ? p.label : `${p.label}: this recipe has no query for it`, 'aria-label': p.label, onclick: () => setPlatform(id)
+        title: recipe.variants[id] ? p.label : `${p.label}: ${recipe.gaps?.[id] || 'this recipe has no query for it'}`, 'aria-label': p.label, onclick: () => setPlatform(id)
     }, p.short))));
 }
 function setPlatform(id) {
@@ -159,7 +159,7 @@ function setPlatform(id) {
 // --- Inputs ---
 const DEFANGED_TYPES = ['ip', 'domain', 'url', 'email', 'user'];
 const displayValue = (v, type) => showCodes(app.suite.defang && DEFANGED_TYPES.includes(type) && (type !== 'user' || v.includes('@')) ? defang(v) : v);
-const PLACEHOLDERS = { user: 'name@company.com, or a list', ip: 'IP addresses, one per line or a pasted list', domain: 'example.com', url: 'https://…', hash: 'MD5, SHA-1 or SHA-256', host: 'Host names' };
+const PLACEHOLDERS = { user: 'name@company.com, or a list', ip: 'IP addresses, one per line or a pasted list', domain: 'example.com', url: 'https://…', hash: 'MD5, SHA-1 or SHA-256', host: 'Host names', email: 'name@company.com', file: 'File names, one per line', process: 'One term per line', text: 'One per line', regex: 'Regular expression' };
 
 function renderInputs() {
     const entry = current();
@@ -185,21 +185,21 @@ function renderInputs() {
 
 function timeField(p, value) {
     const preset = isObject(value) ? 'custom' : value || p.default;
-    const select = h('select', { class: 'form-select', id: 'p-time', 'data-key': 'p:time', onchange: e => {
-        setValue('time', e.target.value === 'custom' ? { preset: 'custom', from: '', to: '' } : e.target.value);
+    const select = h('select', { class: 'form-select', id: `p-${p.id}`, 'data-key': `p:${p.id}`, 'aria-describedby': p.hint ? `p-${p.id}-hint` : false, onchange: e => {
+        setValue(p.id, e.target.value === 'custom' ? { preset: 'custom', from: '', to: '' } : e.target.value);
         renderInputs();
     } }, ...Object.entries(TIME_PRESETS).map(([v, label]) => h('option', { value: v }, label)));
     select.value = preset;
-    const when = (key, label) => h('label', { class: 'field-hint' }, label, h('input', { class: 'form-input', type: 'datetime-local', autocomplete: 'off', 'data-key': `p:time:${key}`, value: value?.[key] || '', onchange: e => setValue('time', { ...valuesOf(app.recipeId).time, [key]: e.target.value }) }));
-    return h('div', { class: 'field' }, h('label', { for: 'p-time', class: 'field-label' }, 'Time range'), select,
+    const when = (key, label) => h('label', { class: 'field-hint' }, label, h('input', { class: 'form-input', type: 'datetime-local', autocomplete: 'off', 'data-key': `p:${p.id}:${key}`, value: value?.[key] || '', onchange: e => setValue(p.id, { ...valuesOf(app.recipeId)[p.id], [key]: e.target.value }) }));
+    return h('div', { class: 'field' }, h('label', { for: `p-${p.id}`, class: 'field-label' }, p.label || 'Time range'), p.hint && h('div', { class: 'field-hint', id: `p-${p.id}-hint` }, p.hint), select,
         preset === 'custom' && h('div', { class: 'range-row' }, when('from', 'From (UTC)'), when('to', 'To (UTC)')));
 }
 
 function valueField(p, items, rejected) {
-    const xql = ADAPTERS[PLATFORMS[platformOf(current().recipe)].lang].wildcard;
-    const chips = items.map(({ v, pattern }, i) => h('li', { class: `chip${xql && v.includes('*') && !pattern ? ' off' : ''}` },
+    const wild = isWild(p, platformOf(current().recipe));
+    const chips = items.map(({ v, pattern }, i) => h('li', { class: `chip${wild && v.includes('*') && !pattern ? ' off' : ''}` },
         h('span', { class: 'chip-text' }, displayValue(v, p.type)),
-        xql && v.includes('*') && h('button', { class: 'chip-btn', 'aria-pressed': String(!!pattern), 'data-key': `pattern:${p.id}:${i}`, onclick: () => togglePattern(p.id, i) }, 'pattern'),
+        wild && v.includes('*') && h('button', { class: 'chip-btn', 'aria-pressed': String(!!pattern), 'data-key': `pattern:${p.id}:${i}`, onclick: () => togglePattern(p.id, i) }, 'pattern'),
         h('button', { class: 'chip-x', 'aria-label': `Remove ${displayValue(v, p.type)}`, title: 'Remove', 'data-key': `remove:${p.id}:${i}`, onclick: () => removeValue(p.id, i) }, '×')));
     // Where a rejected value would fit.
     const target = looks => current().recipe.params.find(q => q.id !== p.id && q.type === looks);
@@ -375,6 +375,7 @@ function renderAbout() {
         section('Look for', recipe.lookFor),
         section('Common false positives', recipe.falsePositives),
         section(`Limits on ${PLATFORMS[platform].short}`, v.limits),
+        section('No query for', Object.entries(recipe.gaps || {}).map(([id, why]) => `${PLATFORMS[id].short}: ${why}`)),
         v.docs.length > 0 && h('section', {}, h('h3', {}, 'Vendor docs'), h('ul', {}, ...v.docs.map(u =>
             h('li', {}, h('button', { class: 'link-btn', onclick: () => openExternal(u) }, docName(u)))))),
         (next.length > 0 || later.length > 0) && h('section', {}, h('h3', {}, 'Run next'), h('ul', {},

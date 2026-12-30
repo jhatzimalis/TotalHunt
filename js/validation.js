@@ -106,6 +106,8 @@ function parseValues(text, type) {
 }
 
 // --- Recipe records ---
+const TIME_IDS = ['time', 'window'];
+const HASH_LENGTHS = { md5: 32, sha1: 40, sha256: 64 };
 const MARK = '\u0001'; // stands for a placeholder while a template is checked
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 
@@ -134,18 +136,19 @@ function cleanParams(list, fail) {
     return list.map((p, i) => {
         if(!isObject(p)) fail(`params ${i + 1} must be an object`);
         const { id, type } = p;
-        if(typeof id !== 'string' || !/^[a-z][A-Za-z0-9]{0,30}$/.test(id) || id === 'table' || (id === 'time' && type !== 'timerange')) fail(`params ${i + 1}: id is not valid`);
+        if(typeof id !== 'string' || !/^[a-z][A-Za-z0-9]{0,30}$/.test(id) || id === 'table' || (TIME_IDS.includes(id) && type !== 'timerange')) fail(`params ${i + 1}: id is not valid`);
         if(seen.has(id)) fail(`params "${id}" is repeated`);
         seen.add(id);
         if(!PARAM_TYPES.includes(type)) fail(`params "${id}": type must be one of ${PARAM_TYPES.join(', ')}`);
-        if(type === 'timerange' && id !== 'time') fail(`params "${id}": a timerange must have the id "time"`);
+        if(type === 'timerange' && !TIME_IDS.includes(id)) fail(`params "${id}": a timerange must have the id "time" or "window"`);
         const res = { id, type };
-        if(type !== 'timerange') res.label = cleanText(p.label, LIMITS.short, fail, `params "${id}" label`, true);
+        if(type !== 'timerange' || id !== 'time') res.label = cleanText(p.label, LIMITS.short, fail, `params "${id}" label`, true);
+        if(p.wildcard === true && type !== 'toggle' && type !== 'timerange') res.wildcard = true; // * widens a match here, in every language
         if(p.hint !== undefined) res.hint = cleanText(p.hint, 300, fail, `params "${id}" hint`);
         if(p.list === true && type !== 'toggle' && type !== 'timerange') res.list = true;
         if(type === 'timerange') {
             res.default = p.default === undefined ? '7d' : p.default;
-            if(!Object.hasOwn(TIME_PRESETS, res.default) || res.default === 'custom') fail('params "time": default is not a listed range');
+            if(!Object.hasOwn(TIME_PRESETS, res.default) || res.default === 'custom') fail(`params "${id}": default is not a listed range`);
         }
         if(p.platforms !== undefined) {
             if(!Array.isArray(p.platforms) || !p.platforms.length || !p.platforms.every(x => Object.hasOwn(PLATFORMS, x))) fail(`params "${id}": unknown platform`);
@@ -162,19 +165,21 @@ function cleanCondition(v, params, fail, field) {
     return Array.isArray(v) ? [...v] : v;
 }
 
-// A line of a query template. Placeholders may only stand where code stands, never inside a string or a comment,
-// because a value's quoting would then be read as part of the query.
-function cleanLine(line, params, lang, fail, field) {
-    if(!isObject(line)) fail(`${field} must be an object`);
-    const t = cleanText(line.t, LIMITS.line, fail, `${field} text (t)`, true);
+// The placeholders of one piece of template text must stand where code stands, never inside a string or a comment,
+// because a value's quoting would then be read as part of the query. each names the parameter that a clause repeats over.
+function cleanTemplate(t, params, lang, fail, field) {
     const marked = t.replace(PLACEHOLDER, (all, inner, at) => {
         const [name, arg, ...rest] = inner.split(':');
         const ident = arg !== undefined && /^[A-Za-z_][A-Za-z0-9_]*$/.test(arg) && !rest.length;
+        const param = params.find(p => p.id === name);
         if(name === 'table') { if(!ident) fail(`${field}: ${all} needs a table name of letters, digits, and _`); }
-        else if(name === 'time') {
-            if(!params.some(p => p.type === 'timerange')) fail(`${field}: ${all} needs a "time" parameter`);
-            if(lang === 'kql' ? !ident : arg !== undefined) fail(`${field}: write ${lang === 'kql' ? '{{time:ColumnName}}' : '{{time}}'}`);
-        } else if(!params.some(p => p.id === name && p.type !== 'toggle') || arg !== undefined) fail(`${field}: ${all} is not a value parameter`);
+        else if(TIME_IDS.includes(name)) {
+            if(param?.type !== 'timerange') fail(`${field}: ${all} needs a "${name}" parameter`);
+            // XQL sets the whole query's range with config {{time}}. A second window is a condition on a column.
+            const column = lang === 'kql' || name === 'window';
+            if(column ? !ident : arg !== undefined) fail(`${field}: write ${column ? `{{${name}:ColumnName}}` : `{{${name}}}`}`);
+        } else if(!param || param.type === 'toggle' || param.type === 'timerange') fail(`${field}: ${all} is not a value parameter`);
+        else if(arg !== undefined && !(param.type === 'hash' && Object.hasOwn(HASH_LENGTHS, arg) && !rest.length)) fail(`${field}: ${all} is not a value parameter (a hash takes :md5, :sha1 or :sha256)`);
         if(at > 0 && !/[\s(,=]/.test(t[at - 1])) fail(`${field}: put a space, "(", "," or "=" before ${all}`);
         return MARK;
     });
@@ -182,13 +187,51 @@ function cleanLine(line, params, lang, fail, field) {
     const scan = lexQuery(lang, marked);
     if(scan.error) fail(`${field}: ${scan.error}`);
     if(scan.markInLiteral) fail(`${field}: a placeholder is inside a string or comment`);
-    const res = { t };
-    const when = cleanCondition(line.when, params, fail, `${field} when`);
-    const unless = cleanCondition(line.unless, params, fail, `${field} unless`);
+}
+
+function cleanConditions(source, res, params, fail, field) {
+    const when = cleanCondition(source.when, params, fail, `${field} when`);
+    const unless = cleanCondition(source.unless, params, fail, `${field} unless`);
     if(when) res.when = when;
     if(unless) res.unless = unless;
     return res;
 }
+
+// One of the clauses of a line with "any" or "all". A comment in it would swallow the clauses that follow.
+function cleanClause(clause, params, lang, fail, field) {
+    if(!isObject(clause)) fail(`${field} must be an object`);
+    const t = cleanText(clause.t, LIMITS.line, fail, `${field} text (t)`, true);
+    cleanTemplate(t, params, lang, fail, field);
+    if(!lexQuery(lang, `${t.replace(PLACEHOLDER, ' 0 ')} \u0002`).code.includes('\u0002')) fail(`${field} must not hold a comment`);
+    const res = { t };
+    if(clause.each !== undefined) {
+        if(!params.some(p => p.id === clause.each && p.type !== 'toggle' && p.type !== 'timerange')) fail(`${field} each names a value parameter that does not exist`);
+        if(!t.includes(`{{${clause.each}}}`)) fail(`${field} must use {{${clause.each}}}`);
+        res.each = clause.each;
+    }
+    return cleanConditions(clause, res, params, fail, field);
+}
+
+// A line of a query template. With "any" or "all", the clauses that have values are joined with or / and between
+// t and end, and the line is left out when there are none.
+function cleanLine(line, params, lang, fail, field) {
+    if(!isObject(line)) fail(`${field} must be an object`);
+    const res = { t: cleanText(line.t, LIMITS.line, fail, `${field} text (t)`, true) };
+    cleanTemplate(res.t, params, lang, fail, field);
+    const join = ['any', 'all'].find(k => line[k] !== undefined);
+    if(join) {
+        if(!Array.isArray(line[join]) || !line[join].length || line[join].length > 30 || (line.any && line.all)) fail(`${field}.${join} must be a list of 1 to 30 clauses, and only one of any and all`);
+        res[join] = line[join].map((c, i) => cleanClause(c, params, lang, fail, `${field} ${join} ${i + 1}`));
+        if(line.end !== undefined) {
+            res.end = cleanText(line.end, LIMITS.line, fail, `${field} end`, true);
+            cleanTemplate(res.end, params, lang, fail, `${field} end`);
+        }
+    }
+    return cleanConditions(line, res, params, fail, field);
+}
+
+// Every piece of template text in a line, for the read-only scan.
+const lineText = l => [l.t, ...(l.any || l.all || []).map(c => c.t), l.end || ''].join(' ');
 
 function cleanVariant(v, platform, params, custom, fail) {
     const field = `variants.${platform}`;
@@ -197,7 +240,7 @@ function cleanVariant(v, platform, params, custom, fail) {
     if(!Array.isArray(v.lines) || !v.lines.length || v.lines.length > LIMITS.lines) fail(`${field}.lines must be a list of 1 to ${LIMITS.lines} lines`);
     const lines = v.lines.map((line, i) => cleanLine(line, params, lang, fail, `${field} line ${i + 1}`));
     // The template as a whole, so nothing banned hides between lines.
-    const banned = bannedIn(lang, lines.map(l => l.t.replace(PLACEHOLDER, ' 0 ')).join('\n'));
+    const banned = bannedIn(lang, lines.map(l => lineText(l).replace(PLACEHOLDER, ' 0 ')).join('\n'));
     if(banned) fail(`${field} is not read-only: ${banned}`);
     const res = { lines, limits: cleanList(v.limits, fail, `${field}.limits`), docs: cleanUrls(v.docs, fail, `${field}.docs`) };
     if(!custom) {
@@ -222,6 +265,15 @@ function cleanRecipe(raw) {
         if(!Object.hasOwn(PLATFORMS, platform)) fail(`variants: unknown platform "${showCodes(platform.slice(0, 40))}"`);
         variants[platform] = cleanVariant(raw.variants[platform], platform, params, custom, fail);
     });
+    // Why a platform has no query for this recipe.
+    const gaps = {};
+    if(raw.gaps !== undefined) {
+        if(!isObject(raw.gaps)) fail('gaps must be an object');
+        Object.keys(raw.gaps).forEach(platform => {
+            if(!Object.hasOwn(PLATFORMS, platform) || Object.hasOwn(variants, platform)) fail(`gaps: "${showCodes(platform.slice(0, 40))}" is not a platform without a query`);
+            gaps[platform] = cleanText(raw.gaps[platform], 300, fail, `gaps.${platform}`, true);
+        });
+    }
     const area = custom ? (raw.area ?? 'custom') : raw.id.split('.')[0];
     if(!Object.hasOwn(AREAS, area)) fail('unknown area');
     const next = cleanList(raw.next, fail, 'next', 10, 64);
@@ -235,7 +287,8 @@ function cleanRecipe(raw) {
         shows: cleanText(raw.shows, LIMITS.text, fail, 'shows'),
         lookFor: cleanList(raw.lookFor, fail, 'lookFor'),
         falsePositives: cleanList(raw.falsePositives, fail, 'falsePositives'),
-        params, variants, next
+        params, variants, next,
+        ...(Object.keys(gaps).length && { gaps })
     };
 }
 

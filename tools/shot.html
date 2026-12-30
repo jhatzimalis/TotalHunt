@@ -6,7 +6,7 @@
 <style>html, body { margin: 0; background: #888; overflow: hidden; } iframe { display: block; border: 0; }</style>
 </head>
 <body>
-<!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex.
+<!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex, &recipe=<id>.
      state=busy: sample values, a left-out value, and options on. state=edited: busy with a hand-edited query.
      state=settings: busy, one custom recipe, and the Settings window. state=warning: the Reset Site window.
      &scroll=1: scrolls the one-column layout to the bottom. &focus=<CSS selector>: shows the focus ring. -->
@@ -26,6 +26,7 @@ frame.onload = () => {
     w.setSuite('theme', q.get('theme') === 'light' ? 'light' : 'dark');
     w.setSuite('accent', q.get('accent') || 'blue');
     w.setSuite('defang', true);
+    if (q.get('recipe')) run(`openRecipe(${JSON.stringify(q.get('recipe'))});`);
     run(`setPlatform(${JSON.stringify(q.get('platform') || 'sentinel')});`);
     const state = q.get('state');
     if (['busy', 'edited', 'settings'].includes(state)) run(`
