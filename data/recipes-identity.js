@@ -113,6 +113,27 @@ totalhuntData('recipes-identity', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:auth_index}} tag=authentication {{time}}"},
+            {"t": "user IN ({{users}})", "when": "users"},
+            {"t": "src IN ({{ips}})", "when": "ips"},
+            {"t": "action=\"success\"", "when": "okOnly"},
+            {"t": "| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Authentication data model (its tags and field names) by your add-ons. Field names that your add-ons do not map stay empty or match nothing.",
+            "tag=authentication covers every sign-in source you collect, Windows logons included, not only Entra ID.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/authentication",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["identity.signin.baseline", "identity.signin.by-ip", "identity.account.changes"]
@@ -197,6 +218,27 @@ totalhuntData('recipes-identity', {
             "https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/stages/presets",
             "https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/stages/comp",
             "https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/stages/config"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:auth_index}} tag=authentication {{time}}"},
+            {"t": "src IN ({{ips}})", "when": "ips"},
+            {"t": "user IN ({{users}})", "when": "users"},
+            {"t": "action=\"success\"", "when": "okOnly"},
+            {"t": "| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Authentication data model (its tags and field names) by your add-ons. Field names that your add-ons do not map stay empty or match nothing.",
+            "tag=authentication covers every sign-in source you collect, Windows logons included, not only Entra ID.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/authentication",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
@@ -312,6 +354,33 @@ totalhuntData('recipes-identity', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:auth_index}} tag=authentication {{time}}"},
+            {"t": "user IN ({{users}})", "when": "users"},
+            {"t": "src IN ({{ips}})", "when": "ips"},
+            {"t": "| fillnull value=\"-\" src, user"},
+            {"t": "| eval failed=if(action=\"failure\", 1, 0), succeeded=if(action=\"success\", 1, 0)"},
+            {"t": "| stats sum(failed) as failures, sum(succeeded) as successes, min(_time) as first_seen, max(_time) as last_seen by src, user", "unless": "spray"},
+            {"t": "| stats sum(failed) as failures, sum(succeeded) as successes, dc(user) as users, dc(eval(if(failed=1, user, null()))) as failed_users, min(_time) as first_seen, max(_time) as last_seen by src", "when": "spray"},
+            {"t": "| where failures>0"},
+            {"t": "| convert ctime(first_seen) ctime(last_seen)"},
+            {"t": "| sort 0 - failures", "unless": "spray"},
+            {"t": "| sort 0 - failed_users, - failures", "when": "spray"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Authentication data model (its tags and field names) by your add-ons. Field names that your add-ons do not map stay empty or match nothing.",
+            "CIM has no common error code, so wrong passwords cannot be told apart from other failures.",
+            "A source or user that a sign-in does not record is shown as -.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/authentication",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["identity.signin.by-ip", "identity.signin.overview", "identity.account.changes"]
@@ -418,6 +487,32 @@ totalhuntData('recipes-identity', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:auth_index}} tag=authentication {{time}}"},
+            {"t": "user IN ({{users}})", "when": "users"},
+            {"t": "action=\"success\"", "when": "okOnly"},
+            {"t": "| fillnull value=\"-\" user, src, app, user_agent"},
+            {"t": "| eval in_window=if({{window:_time}}, 1, 0)"},
+            {"t": "| stats sum(in_window) as in_alert_window, count as total, min(_time) as first_seen, max(_time) as last_seen by user, src, app, user_agent"},
+            {"t": "| eval before_window=total-in_alert_window"},
+            {"t": "| where before_window=0 AND in_alert_window>0", "when": "newOnly"},
+            {"t": "| sort 0 - in_alert_window"},
+            {"t": "| convert ctime(first_seen) ctime(last_seen)"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Authentication data model (its tags and field names) by your add-ons. Field names that your add-ons do not map stay empty or match nothing.",
+            "CIM has no country field here, so compare source addresses, apps, and user agents.",
+            "The baseline is only as long as your retention.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/authentication",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["identity.signin.overview", "identity.account.changes", "identity.app.consent"]
@@ -482,6 +577,28 @@ totalhuntData('recipes-identity', {
             "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table",
             "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/reference-audit-activities",
             "https://github.com/Azure/Azure-Sentinel/blob/master/Hunting%20Queries/Microsoft%20365%20Defender/Persistence/riskySignInToNewMFAMethod.yaml"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:o365_index}} sourcetype={{table:o365_sourcetype}} Workload=AzureActiveDirectory {{time}}"},
+            {"t": "Operation IN (\"*security info*\", \"*Reset password*\", \"*Reset user password*\", \"*Change user password*\", \"*Change password*\", \"*Strong Authentication*\", \"*Add member to role*\", \"*Add eligible member to role*\", \"*Remove member from role*\", \"*StsRefreshTokenValidFrom*\")"},
+            {"t": "(", "any": [{"t": "UserId IN ({{users}})"}, {"t": "ObjectId IN ({{users}})"}], "end": ")"},
+            {"t": "(", "any": [{"t": "ClientIP IN ({{ips}})", "when": "ips"}, {"t": "ActorIpAddress IN ({{ips}})", "when": "ips"}], "end": ")"},
+            {"t": "| table _time, Operation, UserId, ObjectId, ClientIP, ActorIpAddress, ResultStatus"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs the Splunk Add-on for Microsoft Office 365 collecting Management Activity events (source type o365:management:activity).",
+            "Entra ID events often have no ClientIP, so an IP filter can hide them.",
+            "Operation names are matched with wildcards. Check them against your own events."
+          ],
+          "docs": [
+            "https://splunk.github.io/splunk-add-on-for-microsoft-office-365/Sourcetypes/",
+            "https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
@@ -559,12 +676,117 @@ totalhuntData('recipes-identity', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:o365_index}} sourcetype={{table:o365_sourcetype}} Workload=AzureActiveDirectory {{time}}"},
+            {"t": "Operation IN (\"*Consent to application*\", \"*Add delegated permission grant*\", \"*Add app role assignment grant to user*\", \"*Add app role assignment to service principal*\", \"*Add service principal*\", \"*Certificates and secrets management*\", \"*Add owner to application*\", \"*Add owner to service principal*\")"},
+            {"t": "(", "any": [{"t": "UserId IN ({{users}})"}, {"t": "ObjectId IN ({{users}})"}], "end": ")"},
+            {"t": "(", "any": [{"t": "{{apps}}", "each": "apps"}], "end": ")"},
+            {"t": "| table _time, Operation, UserId, ObjectId, ClientIP, ResultStatus"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs the Splunk Add-on for Microsoft Office 365 collecting Management Activity events (source type o365:management:activity).",
+            "An app name is searched as text anywhere in the event.",
+            "Operation names are matched with wildcards. Check them against your own events."
+          ],
+          "docs": [
+            "https://splunk.github.io/splunk-add-on-for-microsoft-office-365/Sourcetypes/",
+            "https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["identity.signin.overview", "email.url.clicks", "identity.account.changes"],
       "gaps": {
         "cortex": "Entra audit events need their own integration, and its field names are not verified. Use the Entra audit log."
       }
+    },
+    {
+      "id": "identity.session.activity",
+      "title": "Activity in one session or token",
+      "keywords": ["session", "token", "sessionid", "unique token", "token theft", "cookie", "aitm"],
+      "attack": ["T1550.004", "T1539"],
+      "shows": "Everything that carries a session or token ID. With no ID, it lists sign-in sessions by how many IP addresses used each.",
+      "lookFor": ["One session used from more than one IP address or country.", "Mail, file, or directory actions after a suspicious sign-in.", "Activity that continues after a password reset."],
+      "falsePositives": ["VPN or mobile networks that change the address during a session.", "Services that act on the user's behalf from their own addresses."],
+      "params": [
+        {"id": "sessions", "type": "text", "label": "Session or token IDs", "list": true, "hint": "A session ID or unique token identifier from a sign-in, one per line."},
+        {"id": "users", "type": "user", "label": "Users", "list": true, "hint": "Used to list sessions, not to filter a session ID."},
+        {"id": "time", "type": "timerange", "default": "7d"}
+      ],
+      "variants": {
+        "sentinel": {
+          "lines": [
+            {"t": "search in ({{table:SigninLogs}}, {{table:AADNonInteractiveUserSignInLogs}}, {{table:OfficeActivity}}, {{table:AuditLogs}})", "any": [{"t": "{{sessions}}", "each": "sessions"}]},
+            {"t": "{{table:SigninLogs}}", "unless": "sessions"},
+            {"t": "| where {{time:TimeGenerated}}"},
+            {"t": "| where UserPrincipalName in~ ({{users}})", "when": "users", "unless": "sessions"},
+            {"t": "| summarize Events = count(), IPs = dcount(IPAddress), IPList = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SessionId, UserPrincipalName", "unless": "sessions"},
+            {"t": "| order by IPs desc, Events desc", "unless": "sessions"},
+            {"t": "| order by TimeGenerated asc", "when": "sessions"}
+          ],
+          "limits": [
+            "Which tables record a session ID differs, so this searches each one for the ID as text.",
+            "A table that your workspace does not have makes the query fail: remove it.",
+            "Table and field names are the vendor defaults. A managed or customised environment may differ."
+          ],
+          "docs": [
+            "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/signinlogs",
+            "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity",
+            "https://learn.microsoft.com/en-us/kusto/query/search-operator"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "defender": {
+          "lines": [
+            {"t": "search in ({{table:EntraIdSignInEvents}}, {{table:CloudAppEvents}})", "any": [{"t": "{{sessions}}", "each": "sessions"}]},
+            {"t": "{{table:EntraIdSignInEvents}}", "unless": "sessions"},
+            {"t": "| where {{time:Timestamp}}"},
+            {"t": "| where AccountUpn in~ ({{users}})", "when": "users", "unless": "sessions"},
+            {"t": "| summarize Events = count(), IPs = dcount(IPAddress), IPList = make_set(IPAddress, 10), Apps = make_set(Application, 10), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by SessionId, AccountUpn", "unless": "sessions"},
+            {"t": "| order by IPs desc, Events desc", "unless": "sessions"},
+            {"t": "| order by Timestamp asc", "when": "sessions"}
+          ],
+          "limits": [
+            "Needs Entra ID P2 for EntraIdSignInEvents. CloudAppEvents needs Defender for Cloud Apps.",
+            "The ID is searched as text, including in the raw event."
+          ],
+          "docs": [
+            "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-entraidsigninevents-table",
+            "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table",
+            "https://learn.microsoft.com/en-us/kusto/query/search-operator"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:o365_index}} sourcetype={{table:o365_sourcetype}} {{time}}"},
+            {"t": "(", "any": [{"t": "{{sessions}}", "each": "sessions"}], "end": ")"},
+            {"t": "(", "any": [{"t": "UserId IN ({{users}})"}, {"t": "ObjectId IN ({{users}})"}], "end": ")"},
+            {"t": "| table _time, Workload, Operation, UserId, ObjectId, ClientIP"},
+            {"t": "| sort 0 _time"}
+          ],
+          "limits": [
+            "Needs the Splunk Add-on for Microsoft Office 365 collecting Management Activity events (source type o365:management:activity).",
+            "Searches Office 365 audit events only, for the ID as text. Without an ID it shows all of them."
+          ],
+          "docs": [
+            "https://splunk.github.io/splunk-add-on-for-microsoft-office-365/Sourcetypes/",
+            "https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        }
+      },
+      "next": ["identity.signin.by-ip", "email.mailbox.access", "identity.account.changes"],
+      "gaps": {"cortex": "No documented session or token ID field to follow in XQL."}
     }
   ]
 });

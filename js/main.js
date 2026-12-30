@@ -4,6 +4,8 @@ function init() {
     applySuite();
     setupListeners();
     renderAll();
+    applyDeepLink();
+    startReceiving();
 }
 
 // In one column the explanations follow the inputs. The element moves, so the Tab order matches what is on screen.
@@ -27,6 +29,7 @@ function setupListeners() {
     byId('query-output').addEventListener('input', e => editQuery(e.target.value));
     byId('query-output').addEventListener('scroll', syncScroll);
     document.addEventListener('keydown', handleGlobalKey);
+    window.addEventListener('hashchange', applyDeepLink);
     // A shared setting changed in another tab or app.
     window.addEventListener('storage', e => {
         if(e.key !== SUITE_KEY && e.key !== null) return;
@@ -38,7 +41,8 @@ function setupListeners() {
     document.querySelectorAll('.modal-overlay').forEach(m => {
         m.addEventListener('mousedown', e => { down = e.target; });
         m.addEventListener('mouseup', e => {
-            if(e.target === m && down === m) closeDialog(m.id);
+            // A handoff is only dismissed on purpose.
+            if(e.target === m && down === m && m.id !== 'packet-modal') closeDialog(m.id);
             down = null;
         });
     });

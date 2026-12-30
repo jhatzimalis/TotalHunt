@@ -66,13 +66,17 @@ function readFile(path) {
 }
 
 const ID = 'identity.signin.overview';
-const PLATFORM_IDS = ['sentinel', 'defender', 'cortex'];
-const RECIPE_FILES = ['recipes-identity', 'recipes-email', 'recipes-endpoint', 'recipes-network', 'recipes-search'];
+const LANG = { sentinel: 'kql', defender: 'kql', cortex: 'xql', splunk: 'spl' };
+const PLATFORM_IDS = ['sentinel', 'defender', 'cortex', 'splunk'];
+const RECIPE_FILES = ['recipes-identity', 'recipes-email', 'recipes-endpoint', 'recipes-network', 'recipes-search', 'recipes-cloud'];
 // The first-release recipes of ECOSYSTEM.md section 4, then the two added from the owner's notes.
 const STARRED = `identity.signin.overview identity.signin.by-ip identity.signin.failures identity.signin.baseline identity.account.changes identity.app.consent
 email.message.trace email.message.recipients email.url.clicks email.mailbox.rules endpoint.process.tree endpoint.process.commandline endpoint.file.by-hash
 endpoint.network.by-indicator endpoint.persistence.changes`.split(/\s+/);
-const ALL_IDS = [...STARRED, 'network.traffic.by-indicator', 'search.any.keyword'];
+// The rest of section 4.
+const LATER = ['identity.session.activity', 'email.mailbox.access', 'endpoint.logon.activity', 'endpoint.timeline.host', 'endpoint.defense.tampering',
+    'network.dns.by-domain', 'network.egress.volume', 'cloud.audit.by-actor', 'cloud.storage.access'];
+const ALL_IDS = [...STARRED, 'network.traffic.by-indicator', 'search.any.keyword', ...LATER];
 const val = (v, pattern = false) => ({ v, pattern });
 const render = (platform, values = {}, id = ID) => JSON.parse(w.eval(`JSON.stringify(renderQuery(app.recipes.get(${JSON.stringify(id)}).recipe, '${platform}', ${JSON.stringify(values)}))`));
 const output = () => $('query-output').value;
@@ -98,6 +102,8 @@ const withLine = t => custom('bad', { variants: { sentinel: { lines: [{ t: 'Sign
 const withXql = t => custom('bad', { variants: { cortex: { lines: [{ t: 'preset = authentication_story' }, { t }] } } });
 const envelope = (...recipes) => JSON.stringify({ customRecipes: recipes });
 const importText = (text, how = 'restoreBackup') => { w.openSettings(); $('backup-area').value = text; w[how](); };
+// The inputs that hold a value, in any recipe.
+const filled = () => get('Object.entries(app.values).flatMap(([id, v]) => Object.keys(v).map(k => id + " " + k))');
 const errors = () => all('#import-errors li').map(x => x.textContent);
 const customIds = () => get("app.customRecipes.map(r => r.id)");
 const confirmIt = () => $('warning-modal-confirm').click();
@@ -185,6 +191,10 @@ function decode(lang, lit) {
         ok(Object.hasOwn(ESC, e), `unknown escape ${m} in ${lit}`);
         return ESC[e];
     });
+    if (lang === 'spl') {
+        ok(/^"(?:[^"\\]|\\.)*"$/.test(lit), 'breaks out: ' + lit);
+        return lit.slice(1, -1).replace(/\\(["\\])/g, '$1');
+    }
     if (lang === 'xql' && lit.startsWith('"""')) { ok(/(?<!\\)(\\\\)*"""$/.test(lit), 'not closed: ' + lit); return unescape(lit.slice(3, -3)); }
     ok(lit.startsWith('"') && lit.endsWith('"') && lit.length >= 2, 'not a string: ' + lit);
     const body = lit.slice(1, -1);
@@ -193,7 +203,7 @@ function decode(lang, lit) {
     return unescape(body);
 }
 const HOSTILE = ['"', "'", '\\', '*', '\n', '\r', '\u2028', '|', '//', '/*', '*/', '`', '```', '[', ']', '$', 'é 漢 😀', '"""', '\\"', 'a\\', 'CORP\\jsmith', 'a"b', '") | where 1==1 //', 'x\\") or ("', '\t', '{{users}}', ''];
-['kql', 'xql'].forEach(lang => test(`adapter ${lang}: every hostile value stays one string and reads back`, () => {
+['kql', 'xql', 'spl'].forEach(lang => test(`adapter ${lang}: every hostile value stays one string and reads back`, () => {
     HOSTILE.forEach(value => {
         const code = `ADAPTERS.${lang}.string(${JSON.stringify(value)})`;
         // U+2028 has no escape in XQL, so it is refused.
@@ -201,6 +211,12 @@ const HOSTILE = ['"', "'", '\\', '*', '\n', '\r', '\u2028', '|', '//', '/*', '*/
             let threw = false;
             try { w.eval(code); } catch (e) { threw = true; }
             return ok(!threw && w.eval(code) === `"${value}"` ? false : true, 'U+2028 was written as it is');
+        }
+        // SPL has no escape for control characters or hidden ones, so they are refused.
+        if (lang === 'spl' && w.eval(`badChar(${JSON.stringify(value)})`)) {
+            let threw = false;
+            try { w.eval(code); } catch (e) { threw = true; }
+            return ok(threw, 'written as it is: ' + JSON.stringify(value));
         }
         const lit = w.eval(code);
         ok(!/[\n\r\u2028\u2029]/.test(lit), `line break in ${JSON.stringify(lit)}`);
@@ -318,7 +334,7 @@ PLATFORM_IDS.forEach(p => test(`render ${p}: no leftover braces, nothing banned,
         ok(r.text && !/\{\{|\}\}/.test(r.text), 'braces or empty: ' + r.text);
         ok(!/\(\s*\)/.test(r.text), 'empty list: ' + r.text);
         ok(!r.lines.some(l => !l.trim()), 'blank line');
-        eq(w.bannedIn(p === 'cortex' ? 'xql' : 'kql', r.text), '', r.text);
+        eq(w.bannedIn(LANG[p], r.text), '', r.text);
     });
 }));
 // Done when: a TotalOSINT query line, pasted as it is (defanged), gives a correct query on all three platforms.
@@ -333,9 +349,12 @@ const EXPECTED = {
         '| order by Timestamp desc'],
     cortex: ['config timeframe = 7d', '| preset = authentication_story', `| filter action_local_ip in (${LIST}) or action_remote_ip in (${LIST})`,
         '| fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product',
-        '| sort desc _time']
+        '| sort desc _time'],
+    splunk: ['index=* tag=authentication earliest=-7d', `src IN (${LIST})`,
+        '| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype',
+        '| sort 0 - _time']
 };
-test('done when: a defanged TotalOSINT query line gives the right query on all three platforms', () => {
+test('done when: a defanged TotalOSINT query line gives the right query on every platform', () => {
     paste('ips', OSINT_LINE);
     PLATFORM_IDS.forEach(p => { choose(p); eq(output().split('\n'), EXPECTED[p], p); });
 });
@@ -521,7 +540,7 @@ const NOT_ALLOWED = {
     'XQL target': [withXql('| target type=dataset mine'), /not read-only/],
     'XQL placeholder in triple quotes': [withXql('| filter x = """ {{users}} """'), /inside a string/],
     'XQL placeholder in a block comment': [withXql('/* {{users}} */'), /inside a string or comment/],
-    'unknown platform': [custom('p', { variants: { splunk: { lines: [{ t: 'x' }] } } }), /unknown platform/],
+    'unknown platform': [custom('p', { variants: { elastic: { lines: [{ t: 'x' }] } } }), /unknown platform/],
     'unknown type': [custom('t', { params: [{ id: 'a', type: 'constructor', label: 'A' }] }), /type must be/],
     'http docs': [custom('d', { variants: { sentinel: { lines: [{ t: 'x' }], docs: ['javascript:alert(1)'] } } }), /https/],
     'upper-case id': [{ ...custom(), id: 'custom.A' }, /id must be/],
@@ -701,24 +720,24 @@ test('data: every recipe is explained, and every platform has a query or says wh
 const SAMPLES = {
     users: ['jane.doe@contoso.com'], accounts: ['jsmith'], ips: ['203.0.113.10'], domains: ['example.com'], urls: ['https://example.com/login'],
     hashes: ['d41d8cd98f00b204e9800998ecf8427e', 'da39a3ee5e6b4b0d3255bfef95601890afd80709', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
-    hosts: ['ws-001'], names: ['powershell.exe'], pids: ['4242'], terms: ['mimikatz', 'sekurlsa'], pattern: ['(?i)-enc\\s+[a-z0-9+/=]{20,}'],
-    subjects: ['Invoice overdue'], messageIds: ['00000000-1111-2222-3333-444444444444'], apps: ['Contoso Mailer'], senders: ['billing@example.net'], recipients: ['jane.doe@contoso.com']
+    hosts: ['ws-001'], storageAccounts: ['contosostorage'], names: ['powershell.exe'], pids: ['4242'], terms: ['mimikatz', 'sekurlsa'], pattern: ['(?i)-enc\\s+[a-z0-9+/=]{20,}'],
+    subjects: ['Invoice overdue'], sessions: ['00000000-aaaa-bbbb-cccc-000000000000'], messageIds: ['00000000-1111-2222-3333-444444444444'], apps: ['Contoso Mailer'], senders: ['billing@example.net'], recipients: ['jane.doe@contoso.com']
 };
 const sampleValues = (r, p) => Object.fromEntries(r.params.filter(x => x.type !== 'toggle' && x.type !== 'timerange' && (!x.platforms || x.platforms.includes(p)))
     .map(x => { ok(SAMPLES[x.id], 'no sample for ' + x.id); return [x.id, SAMPLES[x.id].map(v => val(v))]; }));
 const togglesFor = (r, p) => r.params.filter(x => x.type === 'toggle' && (!x.platforms || x.platforms.includes(p))).map(x => x.id);
 function checkQuery(r, p, values, label) {
     const res = render(p, values, r.id), where = `${r.id} ${p} ${label}: `;
-    const lang = p === 'cortex' ? 'xql' : 'kql';
+    const lang = LANG[p];
     ok(res.text && !/\{\{|\}\}/.test(res.text), where + 'braces or empty: ' + res.text);
     ok(res.lines.every(l => l.trim()), where + 'blank line');
     eq(w.bannedIn(lang, res.text), '', where);
     const code = JSON.parse(w.eval(`JSON.stringify(lexQuery('${lang}', ${JSON.stringify(res.text)}))`)).code;
-    ok(!/\(\s*\)(?<!\b(count|current_time)\(\))/.test(code.replace(/\b(count|current_time)\(\)/g, '')), where + 'empty brackets: ' + res.text);
+    ok(!/\(\s*\)(?<!\b(count|current_time|now|null)\(\))/.test(code.replace(/\b(count|current_time|now|null)\(\)/g, '')), where + 'empty brackets: ' + res.text);
     let depth = 0;
     for (const c of code) { if (c === '(') depth++; if (c === ')') depth--; ok(depth >= 0, where + 'brackets: ' + res.text); }
     eq(depth, 0, where + 'brackets');
-    ok(!/\b(where|filter|or|and|by|in|search)\s*$|\|\s*$/m.test(code.replace(/^union$/m, '')), where + 'unfinished line: ' + res.text);
+    ok(!/\b(where|filter|or|and|by|in|search|OR|AND|NOT|IN)\s*$|\|\s*$/m.test(code.replace(/^union$/m, '')), where + 'unfinished line: ' + res.text);
     return res;
 }
 test('data: no query breaks with inputs empty, one at a time, or full, and no value is dropped silently', () => {
@@ -733,7 +752,7 @@ test('data: no query breaks with inputs empty, one at a time, or full, and no va
             Object.entries(full).forEach(([id, list]) => {
                 const label_ = r.params.find(x => x.id === id).label;
                 const reported = res.text.includes('NOT filtered by') && res.text.includes(label_);
-                list.forEach(({ v }) => ok(res.text.includes(w.eval(`ADAPTERS.${p === 'cortex' ? 'xql' : 'kql'}.string(${JSON.stringify(v)})`)) || reported, `${r.id} ${p} ${label}: ${id} ${v} is neither used nor reported`));
+                list.forEach(({ v }) => ok(res.text.includes(w.eval(`ADAPTERS.${LANG[p]}.string(${JSON.stringify(v)})`)) || (p === 'splunk' && res.text.includes(w.eval(`ADAPTERS.spl.contains(${JSON.stringify(v)})`))) || reported, `${r.id} ${p} ${label}: ${id} ${v} is neither used nor reported`));
             });
         }
     }));
@@ -813,12 +832,249 @@ test('custom: a recipe with "any" and "each" works, and unsafe clauses are refus
     });
 });
 
+// --- SPL (Session 3) ---
+test('spl: a command that is not on the read-only list, a subsearch, or a macro is refused', () => {
+    ['| delete', 'index=a | outputlookup x.csv', 'index=a\n| collect index=b', 'index=a | sendemail to="a@b.com"', 'index=a | map search="x"', '| rest /services/server/info',
+        'index=a | OUTPUTCSV x', 'index=a | some_custom_command', 'index=a [ | delete ]', 'index=a `my_macro`', 'index=a x=\\" | delete "', 'index=a | stats count |', 'index=a x="open'
+    ].forEach(q => ok(w.bannedIn('spl', q), 'allowed: ' + q));
+    ['index=a x="| delete [x] `m`" | stats count by x', 'index=a url="http://a.com/x" | where n>0 | sort 0 - n', '```| delete``` index=a | table _time', 'index=a x IN ("a", "b") | head 5'
+    ].forEach(q => eq(w.bannedIn('spl', q), '', q));
+});
+test('spl: custom recipes are scanned, joined with OR, and keep placeholders out of strings', () => {
+    const rec = lines => custom('spl', { variants: { splunk: { lines } } });
+    [[{ t: '| delete' }], [{ t: 'index=a' }, { t: '| outputlookup x' }], [{ t: 'x="{{users}}"' }], [{ t: '```{{users}}```' }], [{ t: 'index=a [ search {{users}} ]' }]].forEach(lines => {
+        importText(envelope(rec(lines)), 'addItems'); ok(errors().join().includes('custom.test.spl'), JSON.stringify(lines)); eq(customIds(), []);
+    });
+    importText(envelope(rec([{ t: 'index={{table:auth_index}}' }, { t: '(', any: [{ t: 'user={{users:contains}}', each: 'users' }], end: ')' }])), 'addItems');
+    eq([errors(), customIds()], [[], ['custom.test.spl']]);
+    w.openRecipe('custom.test.spl'); choose('splunk'); paste('users', 'a, b');
+    eq(output().split('\n'), ['index=*', '( user="*a*" OR user="*b*" )']);
+});
+test('spl: values are escaped, the time range is in the query, and notes follow the first line', () => {
+    const r = render('splunk', { users: [val('CORP\\jsmith'), val("o'brien@a.com")], time: { preset: 'custom', from: '2026-12-01T00:00', to: '2026-12-02T00:00' } });
+    ok(r.text.includes('user IN ("CORP\\\\jsmith", "o\'brien@a.com")') && r.lines[0].endsWith('earliest=1796083200 latest=1796169600'), r.text);
+    const wild = render('splunk', { users: [val('*adm*')] });
+    ok(wild.lines[0].startsWith('index=') && wild.lines[1] === '```NOT filtered by Users: every value was left out```', wild.text);
+});
+
+// --- My environment ---
+const setName = (key, value) => { const el = w.document.querySelector(`[data-key="env:${key}"]`); el.value = value; el.dispatchEvent(new w.Event('change')); };
+const pickNames = platform => { $('env-platform').value = platform; $('env-platform').dispatchEvent(new w.Event('change')); };
+test('environment: names change the query, are saved, and go into backups', async () => {
+    w.openSettings(); eq($('env-platform').value, 'splunk'); setName('auth_index', 'wineventlog');
+    pickNames('sentinel'); setName('SigninLogs', 'SigninLogs_CL');
+    ok(output().startsWith('SigninLogs_CL\n') && $('check-note').textContent.includes('SigninLogs = SigninLogs_CL'), output());
+    choose('splunk'); ok(output().startsWith('index=wineventlog tag=authentication'), output());
+    await w.generateBackup();
+    const text = $('backup-area').value;
+    eq(JSON.parse(text).environment, { names: { splunk: { auth_index: 'wineventlog' }, sentinel: { SigninLogs: 'SigninLogs_CL' } } });
+    await load({ totalhunt_environment: JSON.parse(text).environment, totalhunt_settings: { platform: 'splunk' } });
+    ok(output().startsWith('index=wineventlog'), output());
+    w.openSettings(); setName('auth_index', ''); ok(output().startsWith('index=* '), 'not back to the default: ' + output());
+});
+const BAD_NAMES = ['a | delete', 'a b', 'x) | delete', '"a"', 'a`m`', 'a[x]', 'a\nb', 'a=b', '**', 'a*b', '', 5, null, ['a'], { a: 1 }];
+test('environment: a tampered name never reaches a query', async () => {
+    for (const platform of PLATFORM_IDS) {
+        const key = platform === 'splunk' ? 'auth_index' : { sentinel: 'SigninLogs', defender: 'EntraIdSignInEvents', cortex: 'authentication_story' }[platform];
+        await load({ totalhunt_settings: { platform } });
+        const clean = output();
+        for (const name of BAD_NAMES) {
+            await load({ totalhunt_settings: { platform }, totalhunt_environment: { names: { [platform]: { [key]: name } } } });
+            eq(output(), clean, `${platform} ${JSON.stringify(name)}`);
+        }
+    }
+});
+test('environment: restore validates keys and names, and typing a bad name changes nothing', () => {
+    importText(JSON.stringify({ environment: { platforms: ['splunk', 'nope'], extra: 1, names: { splunk: { auth_index: 'a | delete', made_up: 'x', web_index: 'proxy*' }, toString: {} } } }));
+    eq(get('app.environment'), { platforms: ['splunk'], names: { splunk: { web_index: 'proxy*' } } });
+    ['unknown platform', 'extra', 'auth_index', 'made_up', 'toString'].forEach(t => ok(errors().join(' ').includes(t), t + ': ' + errors().join(' ')));
+    w.openSettings(); setName('web_index', 'x | delete');
+    eq(get('app.environment.names.splunk.web_index'), 'proxy*');
+    ok($('env-error').textContent.includes('not a valid'), $('env-error').textContent);
+});
+test('environment: choosing platforms hides the others, and one always stays', () => {
+    const box = p => w.document.querySelector(`[data-platform="${p}"]`);
+    const tabs = () => all('.platform-tab').map(b => b.dataset.key.split(':')[1]);
+    w.openSettings(); eq(tabs(), PLATFORM_IDS);
+    box('sentinel').click(); box('defender').click(); box('cortex').click();
+    eq([tabs(), get('app.settings.platform'), get('app.environment.platforms')], [['splunk'], 'splunk', ['splunk']]);
+    box('splunk').click(); eq([box('splunk').checked, tabs()], [true, ['splunk']]);
+    box('sentinel').click(); box('defender').click(); box('cortex').click(); eq(get('app.environment'), {});
+});
+
+// --- Deep links ---
+const follow = hash => { w.location.hash = hash; w.applyDeepLink(); };
+test('deep links: recipe and platform, custom IDs included', async () => {
+    importText(envelope(custom('link')), 'addItems');
+    follow('#r=email.url.clicks&p=splunk'); eq([w.app.recipeId, get('app.settings.platform')], ['email.url.clicks', 'splunk']); ok(output().startsWith('index=*'), output());
+    follow('#r=custom.test.link&p=sentinel'); eq($('recipe-title').textContent, 'Custom link');
+    follow('#p=defender&r=identity.signin.by-ip'); eq([w.app.recipeId, get('app.settings.platform')], ['identity.signin.by-ip', 'defender']);
+});
+test('deep links: an unknown recipe or platform gives a message and changes nothing', () => {
+    follow('#r=custom.not.here'); ok(toasts().at(-1).includes('custom.not.here') && toasts().at(-1).includes('Add it'), toasts().join()); eq(w.app.recipeId, ID);
+    follow('#r=%3Cimg%20src%3Dx%3E&p=constructor'); ok(!toasts().at(-1).includes('<img') && !w.document.body.innerHTML.includes('<img src=x'), 'ID on the page'); eq(w.app.recipeId, ID);
+    follow('#r=identity.signin.by-ip&p=__proto__'); eq([w.app.recipeId, get('app.settings.platform')], ['identity.signin.by-ip', 'sentinel']);
+});
+
+// --- Handoff: packets ---
+const PACKET = (extra = {}) => ({ app: 'total', v: 1, kind: 'handoff', from: 'totalosint', entities: [
+    { type: 'ip', sub: 'IPv4', value: '1.1.1.1', verdict: 'Malicious', note: 'seen at http://evil.com' }, { type: 'email', sub: 'Email', value: 'jane@contoso.com' },
+    { type: 'domain', sub: 'Domain', value: 'evil.com' }, { type: 'hash', sub: 'MD5', value: 'd41d8cd98f00b204e9800998ecf8427e' }, { type: 'host', value: 'WS-001' }], ...extra });
+const clean = data => JSON.parse(w.eval(`JSON.stringify((() => { try { return cleanPacket(${JSON.stringify(data)}); } catch (e) { return { error: e.message }; } })())`));
+const BAD_PACKETS = {
+    'wrong app': PACKET({ app: 'other' }), 'newer version': PACKET({ v: 2 }), 'version as text': PACKET({ v: '1' }), 'not a handoff': PACKET({ kind: 'ready' }),
+    'unknown sender': PACKET({ from: 'constructor' }), 'entities not a list': PACKET({ entities: {} }), 'too many': PACKET({ entities: Array(1001).fill({ type: 'ip', value: '1.1.1.1' }) }),
+    'too large': PACKET({ pad: 'x'.repeat(1000001) }), 'long note': PACKET({ note: 'x'.repeat(10001) }), 'null': null, 'a list': [], 'broken text': '{', 'a number': 5
+};
+test('packet: a bad packet is refused whole', () => {
+    Object.entries(BAD_PACKETS).forEach(([name, data]) => ok(clean(data).error, name + ' was accepted'));
+    Object.values(BAD_PACKETS).forEach(data => w.receivePacket(data));
+    ok(!isOpen('packet-modal'), 'dialog'); eq(filled(), []);
+});
+test('packet: each bad entity is refused, unknown types are skipped and counted', () => {
+    const bad = [{ type: 'ip', value: '1.1.1.1, 8.8.8.8' }, { type: 'ip', value: '1[.]1[.]1[.]1' }, { type: 'ip', value: 'evil.com' }, { type: 'ip', sub: 'IPv6', value: '1.1.1.1' },
+        { type: 'ip', sub: 'constructor', value: '1.1.1.1' }, { type: 'user', value: 'a\nb' }, { type: 'user', value: 'a\u202eb' }, { type: 'user', value: 'a\u200bb' }, { type: 'user', value: 'two words' },
+        { type: 'host', value: 'x'.repeat(2049) }, { type: 'process', value: ' padded ' }, { type: 'hash', sub: 'SHA-1', value: 'd41d8cd98f00b204e9800998ecf8427e' },
+        { type: 'domain', sub: 'Domain', value: '*.com' }, { type: 'ip', value: '1.1.1.1', verdict: 'Evil' }, { type: 'ip', value: '1.1.1.1', note: 5 }, { type: 'ip', value: ['1.1.1.1'] }, { type: 'ip' }, 'ip', null];
+    const r = clean(PACKET({ entities: bad }));
+    eq([r.entities, r.rejected], [[], bad.length]);
+    const other = clean(PACKET({ entities: [{ type: 'constructor', value: 'x' }, { type: 'toString', value: 'x' }, { type: 'registry', value: 'x' }, { type: 'ip', value: '1.1.1.1', extra: 'x', __proto__x: 1 }, { type: 'ip', value: '1.1.1.1' }] }));
+    eq([other.skipped, other.entities], [3, [{ type: 'ip', sub: '', value: '1.1.1.1', verdict: '', note: '' }]]);
+    eq(clean(PACKET({ target: { recipe: '<img>', platform: 'constructor' } })).target, {});
+    eq(clean(PACKET({ target: { recipe: 'custom.not.here', platform: 'splunk' } })).target, { missing: 'custom.not.here', platform: 'splunk' });
+});
+test('packet: values are shown, nothing is filled before Use, and Ignore changes nothing', () => {
+    w.receivePacket(PACKET({ target: { recipe: 'identity.signin.by-ip', platform: 'defender' }, note: '<img src=x onerror=window.pwned=1>' }));
+    ok(isOpen('packet-modal'), 'no dialog'); eq(w.document.activeElement.textContent.trim(), 'Ignore');
+    const shown = $('packet-modal').textContent;
+    ['1[.]1[.]1[.]1', 'Malicious', 'jane[@]contoso[.]com', 'hxxp[://]evil[.]com', 'TotalOSINT', '<img src=x'].forEach(t => ok(shown.includes(t), t + ' not shown'));
+    ok(!w.pwned && !$('packet-modal').querySelector('img'), 'markup ran');
+    eq([w.app.recipeId, $('packet-recipe').value, filled()], [ID, 'identity.signin.by-ip', []]);
+    w.ignorePacket(); ok(!isOpen('packet-modal'), 'open'); w.usePacket(); eq([w.app.recipeId, filled()], [ID, []]);
+});
+test('packet: Use puts each value in the field of its type', () => {
+    w.receivePacket(PACKET({ target: { recipe: 'identity.signin.by-ip', platform: 'defender' } })); $('packet-use').click();
+    eq([w.app.recipeId, get('app.settings.platform'), chips('ips'), chips('users')], ['identity.signin.by-ip', 'defender', ['1[.]1[.]1[.]1'], ['jane[@]contoso[.]com']]);
+    ok(output().includes('IPAddress in ("1.1.1.1")') && output().includes('("jane@contoso.com")'), output());
+    ok(toasts().some(t => t.includes('3 values have no field')), toasts().join());
+    w.receivePacket(PACKET({ target: { recipe: 'email.message.trace' } })); $('packet-use').click();
+    eq([chips('senders'), chips('domains')], [['jane[@]contoso[.]com'], ['evil[.]com']]);
+    w.receivePacket(PACKET({ entities: [{ type: 'user', value: 'jane@contoso.com' }], target: { recipe: 'email.message.trace' } })); $('packet-use').click();
+    eq(chips('recipients'), ['jane[@]contoso[.]com']);
+    w.receivePacket(PACKET({ target: { recipe: 'search.any.keyword' } })); $('packet-use').click();
+    eq(chips('terms').length, 5);
+});
+test('packet: a recipe that is asked for but not here is named, and another can be picked', () => {
+    w.receivePacket(PACKET({ target: { recipe: 'custom.not.here' } }));
+    ok($('packet-problems').textContent.includes('custom.not.here'), $('packet-problems').textContent);
+    $('packet-recipe').value = 'endpoint.file.by-hash'; $('packet-use').click();
+    eq([w.app.recipeId, chips('hashes'), chips('hosts')], ['endpoint.file.by-hash', ['d41d8cd98f00b204e9800998ecf8427e'], ['WS-001']]);
+});
+test('packet: pasted into an input or the backup box, it is never applied by itself', () => {
+    paste('users', JSON.stringify(PACKET(), null, 2)); ok(isOpen('packet-modal'), 'no dialog'); eq(chips('users'), []);
+    w.ignorePacket();
+    importText(JSON.stringify(PACKET())); ok(errors()[0].includes('handoff packet'), errors()[0]);
+    eq(Object.keys(localStorage).filter(k => k.startsWith('totalhunt_')), [], 'stored');
+});
+
+// --- Handoff: windows ---
+const until = async (cond, ms = 4000) => { for (let t = 0; t < ms; t += 50) { if (cond()) return true; await sleep(50); } return false; };
+// A real window opened by this page, which plays the sender. Needs --disable-popup-blocking.
+async function openChild() {
+    const messages = [];
+    const listen = e => messages.push({ source: e.source, origin: e.origin, data: e.data });
+    window.addEventListener('message', listen);
+    const child = window.open('../index.html?child=' + Math.random(), '_blank');
+    ok(child, 'the window did not open: run with --disable-popup-blocking');
+    ok(await until(() => messages.some(m => m.source === child)), 'no ready');
+    return { child, messages, close: () => { window.removeEventListener('message', listen); child.close(); } };
+}
+test('handoff: from disk, the opened app says ready, takes one packet, and drops the opener', async () => {
+    const { child, messages, close } = await openChild();
+    try {
+        const ready = messages.find(m => m.source === child);
+        eq([ready.data, ready.origin], [{ app: 'total', v: 1, kind: 'ready' }, 'null']);
+        child.postMessage(PACKET({ target: { recipe: 'identity.signin.by-ip' } }), '*');
+        ok(await until(() => child.document.getElementById('packet-modal').classList.contains('open')), 'no dialog');
+        const held = () => Object.values(child.app.values).flatMap(v => Object.keys(v)).length;
+        eq([child.opener, held()], [null, 0]);
+        child.document.getElementById('packet-use').click();
+        eq(child.app.recipeId, 'identity.signin.by-ip'); ok(child.document.getElementById('query-output').value.includes('"1.1.1.1"'), 'not filled');
+        child.postMessage(PACKET(), '*'); await sleep(200);
+        ok(!child.document.getElementById('packet-modal').classList.contains('open'), 'a second packet was taken');
+    } finally { close(); }
+});
+test('handoff: a hostile packet from the opener changes nothing', async () => {
+    const { child, close } = await openChild();
+    try {
+        child.postMessage(PACKET({ v: 9 }), '*'); await sleep(300);
+        ok(!child.document.getElementById('packet-modal').classList.contains('open') && !Object.values(child.app.values).flatMap(v => Object.keys(v)).length, 'changed');
+    } finally { close(); }
+});
+// Messages with a chosen origin and source can only be made, not sent.
+const deliver = (origin, source, data = PACKET()) => w.dispatchEvent(new w.MessageEvent('message', { data, origin, source }));
+test('handoff: a wrong origin or another window is ignored', () => {
+    w.opener = window; w.startReceiving();
+    deliver('https://evil.example', window); deliver('null', w); deliver('null', null); deliver('null', window, 'text'); deliver('null', window, { app: 'total', v: 1, kind: 'ready' });
+    ok(!isOpen('packet-modal'), 'accepted');
+    deliver('null', window); ok(isOpen('packet-modal'), 'the real one was not taken');
+});
+test('handoff: on http(s), only the page\'s own origin, never "null" or "*"', () => {
+    const run = (protocol, origin) => w.eval(`(() => { const location = { protocol: '${protocol}', origin: 'https://a.example' }; return ${w.eval('originOk.toString()').replace(/fromDisk\(\)/g, `location.protocol === 'file:'`)}; })()`)(origin);
+    eq([run('https:', 'https://a.example'), run('https:', 'null'), run('https:', 'https://b.example'), run('file:', 'null'), run('file:', 'https://a.example')], [true, false, false, true, false]);
+});
+test('handoff: with no opener nothing listens, and after the time limit a late packet is ignored', async () => {
+    w.eval('HANDOFF.timeout = 100');
+    w.opener = null; w.startReceiving(); deliver('null', window); ok(!isOpen('packet-modal'), 'no opener');
+    w.opener = window; w.startReceiving(); await sleep(250); eq(w.opener, null);
+    deliver('null', window); ok(!isOpen('packet-modal'), 'late packet taken');
+});
+test('send: only lookable values, only after ready, with no noopener', async () => {
+    const got = [];
+    const listen = e => got.push(e.data);
+    window.addEventListener('message', listen);
+    try {
+        const opened = [];
+        w.open = (url, target, features) => { opened.push([url, target, features]); return window; };
+        ok($('look-up').disabled, 'enabled with nothing to send');
+        paste('users', 'jane@contoso.com, CORP\\jsmith'); paste('ips', '1.1.1.1, 2606:4700::1111');
+        $('look-up').click(); await sleep(50);
+        ok(opened[0][0].endsWith('/TotalOSINT/index.html') && opened[0][1] === '_blank' && opened[0][2] === undefined, JSON.stringify(opened));
+        eq(got, [], 'sent before ready:');
+        deliver('https://evil.example', window, { app: 'total', v: 1, kind: 'ready' }); deliver('null', w, { app: 'total', v: 1, kind: 'ready' }); await sleep(50); eq(got, []);
+        deliver('null', window, { app: 'total', v: 1, kind: 'ready' }); deliver('null', window, { app: 'total', v: 1, kind: 'ready' });
+        await until(() => got.length); await sleep(100); eq(got.length, 1, 'sent twice');
+        eq(got[0], { app: 'total', v: 1, kind: 'handoff', from: 'totalhunt', entities: [
+            { type: 'email', sub: 'Email', value: 'jane@contoso.com' }, { type: 'ip', sub: 'IPv4', value: '1.1.1.1' }, { type: 'ip', sub: 'IPv6', value: '2606:4700::1111' }], note: '' });
+        eq(clean(got[0]).rejected, 0, 'our own packet:');
+    } finally { window.removeEventListener('message', listen); }
+});
+test('send: no answer, or no window, offers the packet as text', async () => {
+    w.eval('HANDOFF.timeout = 100'); paste('ips', '1.1.1.1');
+    w.open = () => window; $('look-up').click(); await sleep(250);
+    ok($('handoff-note').textContent.includes('did not answer'), $('handoff-note').textContent);
+    $('handoff-note').querySelector('button').click(); await sleep(50);
+    eq(JSON.parse(w.clip.text).entities, [{ type: 'ip', sub: 'IPv4', value: '1.1.1.1' }]);
+    w.open = () => null; $('look-up').click(); ok($('handoff-note').textContent.includes('did not open'), 'blocked popup');
+    w.openRecipe('identity.signin.by-ip'); ok($('handoff-note').classList.contains('hidden'), 'note stayed');
+});
+test('send: the address is checked for the kind of page', () => {
+    const at = (setting, base) => w.siblingUrl(setting, base);
+    const disk = 'file:///C:/apps/TotalHunt/index.html', web = 'https://me.github.io/TotalHunt/';
+    eq([at('', disk), at('', web)], ['file:///C:/apps/TotalOSINT/index.html', 'https://me.github.io/TotalOSINT/']);
+    eq(at('../osint-main/index.html', disk), 'file:///C:/apps/osint-main/index.html');
+    ['http://evil.example/', 'https://evil.example/', '//evil.example/share/x.html', 'javascript:alert(1)', 'data:text/html,x', 'file://evil.example/x.html'].forEach(s => eq(at(s, disk), null, 'disk ' + s));
+    ['https://evil.example/', '//evil.example/', 'http://me.github.io/x/', 'javascript:alert(1)', 'data:text/html,x', 'file:///C:/x.html'].forEach(s => eq(at(s, web), null, 'web ' + s));
+    w.openSettings(); $('osint-url').value = 'https://evil.example/'; $('osint-url').dispatchEvent(new w.Event('change'));
+    ok($('osint-note').textContent.includes('cannot be opened'), 'no note');
+});
+
 // --- Accessibility and layout (ECOSYSTEM.md sections 3 and 8) ---
 async function busy(width, height) {
     await load({ totalhunt_custom_recipes: [custom()] }, width, height);
     paste('users', 'jane@contoso.com, 1.1.1.1, a-very-long-user-name-that-goes-on-and-on-and-on@a-very-long-domain-name-for-testing.example.com'); paste('ips', '8.8.8.8');
 }
-const DIALOGS = { 'settings-modal': () => w.openSettings(), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); } };
+const DIALOGS = { 'settings-modal': () => w.openSettings(), 'packet-modal': () => w.receivePacket(PACKET({ note: 'n' })), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); } };
 const visible = root => [...root.querySelectorAll('button, input, select, textarea, a[href]')].filter(el => !el.disabled && el.getClientRects().length);
 const describe = el => el.outerHTML.slice(0, 90);
 const accessibleName = el => (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(' ').map(id => $(id)?.textContent || '').join(' ').trim() || [...(el.labels || [])].map(l => l.textContent).join(' ') || (['BUTTON', 'A'].includes(el.tagName) ? el.textContent : '')).trim();

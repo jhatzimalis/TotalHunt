@@ -108,6 +108,29 @@ totalhuntData('recipes-email', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:email_index}} tag=email {{time}}"},
+            {"t": "src_user IN ({{senders}})", "when": "senders"},
+            {"t": "recipient IN ({{recipients}})", "when": "recipients"},
+            {"t": "(", "any": [{"t": "subject={{subjects:contains}}", "each": "subjects"}], "end": ")"},
+            {"t": "(", "any": [{"t": "url IN ({{urls}})", "when": "urls"}, {"t": "url={{domains:contains}}", "each": "domains"}], "end": ")"},
+            {"t": "action=\"delivered\"", "when": "delivered"},
+            {"t": "| table _time, src_user, recipient, subject, action, message_id, file_name, url"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Email data model (its tags and field names) by your mail gateway or Office 365 add-on. Field names that your add-ons do not map stay empty or match nothing.",
+            "Which of url and subject are filled depends on the mail product.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/email",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["email.message.recipients", "email.url.clicks", "email.mailbox.rules"],
@@ -129,7 +152,7 @@ totalhuntData('recipes-email', {
       "falsePositives": ["A legitimate bulk sender.", "A common subject such as \"Invoice\" matching unrelated mail."],
       "params": [
         {"id": "messageIds", "type": "text", "label": "Message IDs", "list": true, "hint": "NetworkMessageId values, one per line."},
-        {"id": "cluster", "type": "toggle", "label": "Include similar messages (same cluster)", "hint": "Uses the Message IDs and EmailClusterId."},
+        {"id": "cluster", "type": "toggle", "label": "Include similar messages (same cluster)", "hint": "Uses the Message IDs and EmailClusterId.", "platforms": ["sentinel", "defender"]},
         {"id": "senders", "type": "email", "label": "Senders", "list": true, "hint": "Matches the From address and the envelope sender."},
         {"id": "subjects", "type": "text", "label": "Subject contains", "list": true, "hint": "One phrase per line."},
         {"id": "urls", "type": "url", "label": "URLs", "list": true, "hint": "The full URL, exactly. A URL domain matches more."},
@@ -226,6 +249,32 @@ totalhuntData('recipes-email', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:email_index}} tag=email {{time}}"},
+            {"t": "message_id IN ({{messageIds}})", "when": "messageIds"},
+            {"t": "src_user IN ({{senders}})", "when": "senders"},
+            {"t": "(", "any": [{"t": "subject={{subjects:contains}}", "each": "subjects"}], "end": ")"},
+            {"t": "(", "any": [{"t": "url IN ({{urls}})", "when": "urls"}, {"t": "url={{domains:contains}}", "each": "domains"}], "end": ")"},
+            {"t": "file_hash IN ({{hashes}})", "when": "hashes"},
+            {"t": "| fillnull value=\"-\" src_user, subject", "unless": "perRecipient"},
+            {"t": "| stats count as messages, dc(recipient) as recipients, values(recipient) as recipient_list, values(action) as delivery, min(_time) as first_seen by src_user, subject", "unless": "perRecipient"},
+            {"t": "| sort 0 - recipients", "unless": "perRecipient"},
+            {"t": "| table _time, recipient, src_user, subject, action, message_id", "when": "perRecipient"},
+            {"t": "| sort 0 recipient, _time", "when": "perRecipient"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Email data model (its tags and field names) by your mail gateway or Office 365 add-on. Field names that your add-ons do not map stay empty or match nothing.",
+            "CIM has no campaign or cluster ID. Find the campaign by sender, subject, link, or attachment hash.",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/email",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["email.url.clicks", "email.message.trace", "endpoint.file.by-hash"],
@@ -307,6 +356,28 @@ totalhuntData('recipes-email', {
             "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table",
             "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-urlclickevents-table",
             "https://learn.microsoft.com/en-us/kusto/query/has-any-operator"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:web_index}} tag=web {{time}}"},
+            {"t": "user IN ({{users}})", "when": "users"},
+            {"t": "(", "any": [{"t": "url IN ({{urls}})", "when": "urls"}, {"t": "url={{domains:contains}}", "each": "domains"}], "end": ")"},
+            {"t": "action=\"allowed\"", "when": "allowed"},
+            {"t": "| table _time, user, src, url, action, http_method, status, http_user_agent"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs your data mapped to the CIM Web data model (its tags and field names) by your proxy add-on. Field names that your add-ons do not map stay empty or match nothing.",
+            "This reads proxy and web logs, not Safe Links click events, so clicks from unmanaged devices are not seen.",
+            "Proxies write action in their own words. Check yours before you trust \"Only allowed\".",
+            "Searches every index until you set one in Settings, My environment. That is slow on a large deployment."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/data-management/common-information-model/6.0/data-models/web",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
@@ -394,12 +465,123 @@ totalhuntData('recipes-email', {
           ],
           "checked": "2026-12-30",
           "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:o365_index}} sourcetype={{table:o365_sourcetype}} Workload=Exchange {{time}}"},
+            {"t": "Operation IN (\"New-InboxRule\", \"Set-InboxRule\", \"Set-Mailbox\", \"UpdateInboxRules\")"},
+            {"t": "(", "any": [{"t": "UserId IN ({{users}})", "when": "users"}, {"t": "MailboxOwnerUPN IN ({{users}})", "when": "users"}, {"t": "ObjectId={{users:contains}}", "each": "users"}], "end": ")"},
+            {"t": "(", "any": [{"t": "ClientIP={{ips:contains}}", "each": "ips"}], "end": ")"},
+            {"t": "(\"ForwardTo\" OR \"RedirectTo\" OR \"ForwardAsAttachmentTo\" OR \"ForwardingSmtpAddress\" OR \"ForwardingAddress\")", "when": "forwardOnly"},
+            {"t": "| table _time, UserId, Operation, ObjectId, ClientIP, \"Parameters{}.Name\", \"Parameters{}.Value\""},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs the Splunk Add-on for Microsoft Office 365 collecting Management Activity events (source type o365:management:activity).",
+            "ClientIP can hold a port, so it is matched as part of the field.",
+            "Rules changed in Outlook desktop may show only as UpdateInboxRules, with less detail."
+          ],
+          "docs": [
+            "https://splunk.github.io/splunk-add-on-for-microsoft-office-365/Sourcetypes/",
+            "https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
         }
       },
       "next": ["identity.signin.baseline", "email.message.trace", "identity.account.changes"],
       "gaps": {
         "cortex": "Exchange audit events need their own integration, and its field names are not verified. Use the Microsoft audit log."
       }
+    },
+    {
+      "id": "email.mailbox.access",
+      "title": "Mailbox items accessed or sent",
+      "keywords": ["mail items accessed", "mailbox", "sent mail", "send as", "read email", "bec", "exfiltration"],
+      "attack": ["T1114.002"],
+      "shows": "Who read or sent mail from a mailbox, from where, and with which client.",
+      "lookFor": ["Access from an IP address or client the owner does not use.", "Sync operations, which can copy a whole folder.", "Mail sent as or on behalf of someone else."],
+      "falsePositives": ["Mobile and desktop clients syncing in the background.", "Delegates and shared mailboxes."],
+      "params": [
+        {"id": "users", "type": "user", "label": "Mailboxes or users", "list": true},
+        {"id": "ips", "type": "ip", "label": "IP addresses", "list": true},
+        {"id": "time", "type": "timerange", "default": "7d"},
+        {"id": "sentOnly", "type": "toggle", "label": "Only sent mail"}
+      ],
+      "variants": {
+        "sentinel": {
+          "lines": [
+            {"t": "{{table:OfficeActivity}}"},
+            {"t": "| where {{time:TimeGenerated}}"},
+            {"t": "| where OfficeWorkload =~ \"Exchange\""},
+            {"t": "| where Operation in~ (\"MailItemsAccessed\", \"Send\", \"SendAs\", \"SendOnBehalf\")", "unless": "sentOnly"},
+            {"t": "| where Operation in~ (\"Send\", \"SendAs\", \"SendOnBehalf\")", "when": "sentOnly"},
+            {"t": "| where", "any": [{"t": "UserId in~ ({{users}})", "when": "users"}, {"t": "MailboxOwnerUPN in~ ({{users}})", "when": "users"}]},
+            {"t": "| where", "any": [{"t": "ClientIP has_any ({{ips}})", "when": "ips"}, {"t": "Client_IPAddress has_any ({{ips}})", "when": "ips"}]},
+            {"t": "| project TimeGenerated, UserId, MailboxOwnerUPN, Operation, ClientIP, Client_IPAddress, ClientInfoString, Folders, AffectedItems, Item"},
+            {"t": "| order by TimeGenerated desc"}
+          ],
+          "limits": [
+            "Needs the Office 365 data connector for Exchange.",
+            "MailItemsAccessed depends on mailbox auditing and licences, and can be throttled, so gaps are possible.",
+            "Table and field names are the vendor defaults. A managed or customised environment may differ."
+          ],
+          "docs": [
+            "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity",
+            "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "defender": {
+          "lines": [
+            {"t": "{{table:CloudAppEvents}}"},
+            {"t": "| where {{time:Timestamp}}"},
+            {"t": "| where ActionType in~ (\"MailItemsAccessed\", \"Send\", \"SendAs\", \"SendOnBehalf\")", "unless": "sentOnly"},
+            {"t": "| where ActionType in~ (\"Send\", \"SendAs\", \"SendOnBehalf\")", "when": "sentOnly"},
+            {"t": "| where RawEventData has_any ({{users}})", "when": "users"},
+            {"t": "| where IPAddress in ({{ips}})", "when": "ips"},
+            {"t": "| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, RawEventData"},
+            {"t": "| order by Timestamp desc"}
+          ],
+          "limits": [
+            "Needs Defender for Cloud Apps with the Microsoft 365 connector.",
+            "ActionType values are the audit operation names. Check them against your own events."
+          ],
+          "docs": [
+            "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-cloudappevents-table",
+            "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:o365_index}} sourcetype={{table:o365_sourcetype}} Workload=Exchange {{time}}"},
+            {"t": "Operation IN (\"MailItemsAccessed\", \"Send\", \"SendAs\", \"SendOnBehalf\")", "unless": "sentOnly"},
+            {"t": "Operation IN (\"Send\", \"SendAs\", \"SendOnBehalf\")", "when": "sentOnly"},
+            {"t": "(", "any": [{"t": "UserId IN ({{users}})", "when": "users"}, {"t": "MailboxOwnerUPN IN ({{users}})", "when": "users"}], "end": ")"},
+            {"t": "(", "any": [{"t": "ClientIP={{ips:contains}}", "each": "ips"}, {"t": "ClientIPAddress={{ips:contains}}", "each": "ips"}], "end": ")"},
+            {"t": "| table _time, UserId, MailboxOwnerUPN, Operation, ClientIP, ClientIPAddress, ClientInfoString"},
+            {"t": "| sort 0 - _time"}
+          ],
+          "limits": [
+            "Needs the Splunk Add-on for Microsoft Office 365 collecting Management Activity events (source type o365:management:activity).",
+            "MailItemsAccessed depends on mailbox auditing and licences, and can be throttled."
+          ],
+          "docs": [
+            "https://splunk.github.io/splunk-add-on-for-microsoft-office-365/Sourcetypes/",
+            "https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-schema",
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search",
+            "https://learn.microsoft.com/en-us/purview/audit-log-investigate-accounts"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        }
+      },
+      "next": ["email.mailbox.rules", "identity.session.activity", "identity.signin.by-ip"],
+      "gaps": {"cortex": "No standard mailbox audit fields in XQL."}
     }
   ]
 });

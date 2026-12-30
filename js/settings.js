@@ -1,6 +1,9 @@
 // === JS: Settings ===
 function openSettings() {
     renderCustomList();
+    renderEnvironment();
+    byId('osint-url').value = app.settings.osintUrl || '';
+    showOsintNote();
     document.getElementById('import-errors').replaceChildren();
     openDialog('settings-modal');
 }
@@ -20,6 +23,68 @@ function applySuite() {
     document.getElementById('set-defang').checked = on;
     document.getElementById('in-defang').checked = on;
     if(app.recipeId) renderInputs();
+}
+
+// --- My environment ---
+// The index, table, and dataset names of this environment, and which platforms to show. It goes into backups.
+function renderEnvironment() {
+    const env = app.environment;
+    byId('env-platforms').replaceChildren(...Object.entries(PLATFORMS).map(([id, p]) => h('label', { class: 'check-label' },
+        h('input', { type: 'checkbox', 'data-platform': id, checked: !env.platforms || env.platforms.includes(id), onchange: e => setShownPlatform(id, e.target) }), p.short)));
+    renderEnvironmentNames();
+}
+function renderEnvironmentNames() {
+    const platform = byId('env-platform').value;
+    keepFocus(byId('env-names'), () => byId('env-names').replaceChildren(...environmentNames(platform).map(key => h('label', { class: 'env-row' },
+        h('span', {}, key),
+        h('input', { class: 'form-input', type: 'text', 'data-key': `env:${key}`, ...PRIVATE_FIELD, placeholder: tableName(platform, key, {}), value: app.environment.names?.[platform]?.[key] || '', onchange: e => setEnvironmentName(platform, key, e.target) })))));
+}
+function saveEnvironment(env) {
+    app.environment = env;
+    save('environment');
+    renderRecipe();
+}
+function setShownPlatform(id, box) {
+    const all = Object.keys(PLATFORMS);
+    const shown = all.filter(p => p === id ? box.checked : !app.environment.platforms || app.environment.platforms.includes(p));
+    if(!shown.length) { box.checked = true; return showToast('At least one platform stays shown.', 'warning'); }
+    const env = { ...app.environment };
+    if(shown.length === all.length) delete env.platforms; else env.platforms = shown;
+    // A platform just hidden should not stay selected.
+    if(!shown.includes(app.settings.platform)) { app.settings.platform = shown[0]; save('settings'); }
+    saveEnvironment(env);
+}
+// An empty field goes back to the default. A name that is not an identifier is refused and nothing changes.
+function setEnvironmentName(platform, key, input) {
+    const value = trimSpaces(input.value);
+    const names = { ...app.environment.names?.[platform] };
+    const error = byId('env-error');
+    error.textContent = '';
+    if(value) {
+        try { names[key] = ADAPTERS[PLATFORMS[platform].lang].identifier(value); }
+        catch(e) {
+            input.value = names[key] || '';
+            error.textContent = `${key}: ${showCodes(value.slice(0, 60))} is ${e.message}.`;
+            return;
+        }
+    } else delete names[key];
+    const all = { ...app.environment.names, [platform]: names };
+    if(!Object.keys(names).length) delete all[platform];
+    const env = { ...app.environment, names: all };
+    if(!Object.keys(all).length) delete env.names;
+    saveEnvironment(env);
+}
+
+// --- Where TotalOSINT is ---
+function showOsintNote() {
+    byId('osint-note').textContent = siblingUrl(app.settings.osintUrl) ? '' : 'This address cannot be opened from this page. The copy button is offered instead.';
+}
+function setOsintUrl(value) {
+    const url = trimSpaces(value).slice(0, 500);
+    if(badChar(url)) return showToast('The address holds a hidden character.', 'error');
+    if(url) app.settings.osintUrl = url; else delete app.settings.osintUrl;
+    save('settings');
+    showOsintNote();
 }
 
 // --- Backup, Restore, Add items ---

@@ -82,11 +82,16 @@
                 <div aria-hidden="true" class="btn-fancy-icon">📋</div>
                 <div class="btn-fancy-text">Copy query</div>
             </button>
+            <button class="btn-fancy" id="look-up" onclick="sendToOsint()" title="Look up the indicators in use in TotalOSINT">
+                <div aria-hidden="true" class="btn-fancy-icon">🔎</div>
+                <div class="btn-fancy-text">Look up in TotalOSINT</div>
+            </button>
             <button class="btn-fancy" id="copy-custom" onclick="copyAsCustom(app.recipeId)" title="Copy this recipe as text you can edit and add">
                 <div aria-hidden="true" class="btn-fancy-icon">🧩</div>
                 <div class="btn-fancy-text">Copy as custom</div>
             </button>
         </div>
+        <div class="edit-bar hidden" id="handoff-note" role="status"></div>
         <p class="check-note" id="check-note"></p>
         <div class="about" id="about"></div>
     </div>
@@ -150,13 +155,35 @@
                 </div>
             </div>
             <div>
+                <div id="env-label" class="set-label">My environment</div>
+                <p class="set-note">This describes your environment, and it is saved in backups. Do not share it outside your team.</p>
+                <div class="set-sub" id="env-platforms-label">Platforms to show</div>
+                <div class="env-platforms" id="env-platforms" role="group" aria-labelledby="env-platforms-label"></div>
+                <label class="set-sub" for="env-platform">Index, table, and dataset names for</label>
+                <select class="form-select" id="env-platform" onchange="byId('env-error').textContent = ''; renderEnvironmentNames()">
+                    <option value="splunk">Splunk (indexes and source types)</option>
+                    <option value="sentinel">Microsoft Sentinel</option>
+                    <option value="defender">Defender XDR</option>
+                    <option value="cortex">Cortex XDR / XSIAM</option>
+                </select>
+                <p class="set-note">Leave a field empty to use the default shown in it.</p>
+                <p class="set-error" id="env-error" role="alert"></p>
+                <div class="env-names" id="env-names"></div>
+            </div>
+            <div>
+                <label for="osint-url" class="set-label">TotalOSINT address</label>
+                <p class="set-note">Only needed if TotalOSINT is not in a folder named TotalOSINT next to this one.</p>
+                <input class="form-input" type="text" id="osint-url" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="../TotalOSINT/" onchange="setOsintUrl(this.value)">
+                <p class="set-error" id="osint-note" role="status"></p>
+            </div>
+            <div>
                 <div class="set-label">Custom recipes</div>
                 <ul class="custom-list" id="custom-list"></ul>
                 <p class="set-note hidden" id="backup-reminder" role="status"><b>Your custom recipes changed since the last backup.</b> Clearing browser data removes them.</p>
             </div>
             <div>
                 <label for="backup-area" class="set-label">Backup, restore, and add</label>
-                <p class="set-note">A backup holds custom recipes, favorites, and settings. Paste a backup or a data file here. <b>Restore</b> replaces what the text holds. <b>Add items</b> only adds custom recipes. Do not put case data in custom recipes, and remember that saved files are not encrypted and clipboard history can keep what you copy.</p>
+                <p class="set-note">A backup holds custom recipes, favorites, your environment, and settings. Paste a backup or a data file here. <b>Restore</b> replaces what the text holds. <b>Add items</b> only adds custom recipes. Do not put case data in custom recipes, and remember that saved files are not encrypted and clipboard history can keep what you copy.</p>
                 <textarea id="backup-area" class="backup-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="Paste JSON here"></textarea>
                 <ul class="import-errors" id="import-errors" aria-live="polite"></ul>
             </div>
@@ -177,6 +204,32 @@
             <button class="btn-fancy" style="margin-left: auto;" onclick="confirmResetSite()">
                 <div aria-hidden="true" class="btn-fancy-icon" style="background: transparent;">⚠️</div>
                 <div class="btn-fancy-text">Reset Site</div>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- === Handoff Modal === -->
+<div class="modal-overlay" id="packet-modal" style="z-index:2500;">
+    <div role="dialog" aria-modal="true" aria-labelledby="packet-modal-title" aria-describedby="packet-from" class="modal">
+        <div class="modal-header">
+            <span id="packet-modal-title">Values received</span>
+            <button class="icon-btn" title="Close" aria-label="Close" onclick="ignorePacket()">×</button>
+        </div>
+        <div class="modal-body packet-body">
+            <p id="packet-from"></p>
+            <ul id="packet-problems" class="import-errors"></ul>
+            <ul id="packet-entities" class="packet-entities"></ul>
+            <p id="packet-note" class="packet-note"></p>
+            <label for="packet-recipe" class="set-label">Open in</label>
+            <select class="form-select" id="packet-recipe"></select>
+        </div>
+        <div class="modal-actions" style="justify-content:flex-end;">
+            <button class="btn-fancy" data-autofocus onclick="ignorePacket()">
+                <div class="btn-fancy-text">Ignore</div>
+            </button>
+            <button class="btn-fancy btn-primary" id="packet-use" onclick="usePacket()">
+                <div class="btn-fancy-text">Use</div>
             </button>
         </div>
     </div>
@@ -212,6 +265,7 @@
 <script src="./data/recipes-endpoint.js"></script>
 <script src="./data/recipes-network.js"></script>
 <script src="./data/recipes-search.js"></script>
+<script src="./data/recipes-cloud.js"></script>
 <script src="./data/defaults.js"></script>
 <script src="./js/utils.js"></script>
 <script src="./js/tlds.js"></script>
@@ -225,6 +279,7 @@
 <script src="./js/ui.js"></script>
 <script src="./js/dialogs.js"></script>
 <script src="./js/settings.js"></script>
+<script src="./js/handoff.js"></script>
 <script src="./js/main.js"></script>
 </body>
 </html>

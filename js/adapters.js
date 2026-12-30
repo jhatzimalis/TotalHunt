@@ -2,7 +2,9 @@
 // All escaping is here. Every value that enters a query goes through one of these functions.
 // KQL strings: https://learn.microsoft.com/en-us/kusto/query/scalar-data-types/string
 // XQL strings: https://cortex-docs.paloaltonetworks.com/cortex-xdr/reference-and-developer-docs/cortex-xdr-xql/get-started-with-xql/understanding-string-manipulation-in-xql
-// Both checked 2026-12-30.
+// SPL quoting and backslashes: https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search
+// SPL comments: https://help.splunk.com/en/splunk-enterprise/search/search-manual/9.4/using-the-search-app/add-comments-to-searches
+// All checked 2026-12-30.
 const LINE_BREAKS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
 // A range from a listed preset such as '7d', or { from, to } as 'YYYY-MM-DDTHH:MM' in UTC. null if it is neither.
@@ -31,6 +33,9 @@ const comment = text => '// ' + String(text).replace(LINE_BREAKS, ' ');
 
 const KQL_ESCAPES = { '\\': '\\\\', '"': '\\"', '\n': '\\n', '\r': '\\r', '\t': '\\t' };
 const XQL_ESCAPES = { ...KQL_ESCAPES, '\b': '\\b', '\f': '\\f' };
+
+// Seconds since 1970 of a UTC time such as 2026-12-01T00:00:00.
+const epoch = s => Date.parse(`${s}Z`) / 1000;
 
 const ADAPTERS = {
     kql: {
@@ -82,6 +87,37 @@ const ADAPTERS = {
             return `${col} >= ${stamp(r.from)} and ${col} <= ${stamp(r.to)}`;
         },
         identifier, comment
+    },
+    spl: {
+        wildcard: true, // * in a searched string matches anything and cannot be escaped
+        join: { any: ' OR ', all: ' AND ' }, // the search command reads lowercase "or" as a word to look for
+        notesAfterFirstLine: true, // a comment before a generating command fails the search
+        // Inside quotes, \" is a quote and \\ a backslash. Everything else, backticks and pipes included, is plain.
+        string(value) {
+            const s = String(value);
+            if(badChar(s)) throw new Error('SPL has no escape for a character in this value');
+            return `"${s.replace(/[\\"]/g, '\\$&')}"`;
+        },
+        list(values) { return values.map(v => this.string(v)).join(', '); },
+        regex(value) { return this.string(value); }, // \\ becomes \ again before the regex is read
+        contains(value) { return this.string(`*${value}*`); },
+        timeRange(value) {
+            const r = parseRange(value);
+            if(!r) throw new Error('not a valid time range');
+            return r.unit ? `earliest=-${r.amount}${r.unit}` : `earliest=${epoch(r.from)} latest=${epoch(r.to)}`;
+        },
+        window(value, column) {
+            const r = parseRange(value);
+            if(!r) throw new Error('not a valid time range');
+            const col = identifier(column);
+            return r.unit ? `${col}>=relative_time(now(), "-${r.amount}${r.unit}")` : `${col}>=${epoch(r.from)} AND ${col}<=${epoch(r.to)}`;
+        },
+        // An index or source type, unquoted, so only characters that cannot end it. A trailing * is a wildcard.
+        identifier(name) {
+            if(typeof name !== 'string' || !/^(?:\*|[A-Za-z0-9_][A-Za-z0-9_:.-]{0,127}\*?)$/.test(name)) throw new Error('not a valid index or source type name');
+            return name;
+        },
+        comment: text => '```' + String(text).replace(LINE_BREAKS, ' ').replace(/`/g, "'") + '```'
     }
 };
 
@@ -109,7 +145,13 @@ function lexQuery(lang, text) {
     while(i < text.length) {
         const c = text[i];
         let end = null, repl = '""';
-        if(text.startsWith('//', i)) { const nl = text.indexOf('\n', i); end = nl < 0 ? text.length : nl; repl = ' '; }
+        // Outside a string, a backslash in SPL escapes the next character, a quote included.
+        if(lang === 'spl' && c === '\\') { code += text.slice(i, i + 2); i += 2; continue; }
+        if(lang === 'spl') {
+            if(text.startsWith('```', i)) { end = close(i + 3, '```', () => 0); repl = ' '; }
+            else if(c === '"') end = close(i + 1, '"', backslash);
+        }
+        else if(text.startsWith('//', i)) { const nl = text.indexOf('\n', i); end = nl < 0 ? text.length : nl; repl = ' '; }
         else if(lang === 'xql') {
             if(text.startsWith('/*', i)) { const at = text.indexOf('*/', i + 2); end = at < 0 ? -1 : at + 2; repl = ' '; }
             else if(text.startsWith('"""', i)) end = close(i + 3, '"""', backslash);
@@ -145,10 +187,23 @@ const BANNED = {
     ]
 };
 
+// SPL commands that only read and reshape results. Anything else is refused, so a command that writes, sends, or
+// runs code cannot slip through a list of banned words. Risky commands:
+// https://help.splunk.com/en/splunk-enterprise/administer/manage-users-and-security/9.4/best-practices-for-splunk-platform-security/spl-safeguards-for-risky-commands
+const SAFE_COMMANDS = ['bin', 'chart', 'convert', 'dedup', 'eval', 'eventstats', 'fields', 'fillnull', 'head', 'iplocation', 'mvexpand', 'rare', 'regex', 'rename', 'reverse', 'rex', 'search', 'sort', 'spath', 'stats', 'streamstats', 'table', 'tail', 'timechart', 'top', 'transaction', 'where'];
+function bannedInSpl(code) {
+    if(code.includes('`')) return 'a macro (backticks), which cannot be checked';
+    if(/[[\]]/.test(code)) return 'a subsearch ([ ]), which can run any command';
+    // What comes before the first pipe is a search, unless the query starts with a pipe.
+    const other = code.split('|').slice(1).map(s => s.trim().split(/[\s(]/)[0]).find(name => !SAFE_COMMANDS.includes(name.toLowerCase()));
+    return other === undefined ? '' : `the command "${other}" (only commands that read and reshape results are allowed)`;
+}
+
 // Why the query is not read-only, or '' if nothing banned was found. A best effort, not a proof.
 function bannedIn(lang, text) {
     const { code, error } = lexQuery(lang, String(text));
     if(error) return error;
+    if(lang === 'spl') return bannedInSpl(code);
     const found = BANNED[lang].find(([rx]) => rx.test(code));
     if(found) return found[1];
     if(lang === 'kql') {

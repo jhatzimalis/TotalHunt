@@ -82,8 +82,9 @@ function parseImport(text) {
     let j;
     try { j = JSON.parse(wrapped ? wrapped[1] : text); } catch(e) { fail('it is not valid JSON'); }
     if(!isObject(j)) fail('no TotalHunt data found');
-    if(j.app !== undefined && j.app !== 'totalhunt') fail('it was made by another app');
+    if(j.app !== undefined && j.app !== 'totalhunt' && j.kind !== 'handoff') fail('it was made by another app');
     if(j.case !== undefined) fail('this is a case file. Open it in TotalTriage');
+    if(j.kind === 'handoff') fail('this is a handoff packet. Paste it into an input of a recipe');
     const version = j.schemaVersion === undefined ? 1 : j.schemaVersion;
     if(!Number.isInteger(version) || version < 1) fail('the schema version is not valid');
     if(version > SCHEMA_VERSION) fail('it was made by a newer version of TotalHunt');

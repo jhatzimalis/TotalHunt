@@ -179,6 +179,8 @@ function cleanTemplate(t, params, lang, fail, field) {
             const column = lang === 'kql' || name === 'window';
             if(column ? !ident : arg !== undefined) fail(`${field}: write ${column ? `{{${name}:ColumnName}}` : `{{${name}}}`}`);
         } else if(!param || param.type === 'toggle' || param.type === 'timerange') fail(`${field}: ${all} is not a value parameter`);
+        // SPL has no "contains" operator for a search, so {{name:contains}} wraps the value in *.
+        else if(arg === 'contains' && ADAPTERS[lang].contains && param.type !== 'regex' && !rest.length) {}
         else if(arg !== undefined && !(param.type === 'hash' && Object.hasOwn(HASH_LENGTHS, arg) && !rest.length)) fail(`${field}: ${all} is not a value parameter (a hash takes :md5, :sha1 or :sha256)`);
         if(at > 0 && !/[\s(,=]/.test(t[at - 1])) fail(`${field}: put a space, "(", "," or "=" before ${all}`);
         return MARK;
@@ -206,7 +208,7 @@ function cleanClause(clause, params, lang, fail, field) {
     const res = { t };
     if(clause.each !== undefined) {
         if(!params.some(p => p.id === clause.each && p.type !== 'toggle' && p.type !== 'timerange')) fail(`${field} each names a value parameter that does not exist`);
-        if(!t.includes(`{{${clause.each}}}`)) fail(`${field} must use {{${clause.each}}}`);
+        if(!t.includes(`{{${clause.each}}}`) && !t.includes(`{{${clause.each}:contains}}`)) fail(`${field} must use {{${clause.each}}}`);
         res.each = clause.each;
     }
     return cleanConditions(clause, res, params, fail, field);
@@ -300,10 +302,46 @@ function cleanFavorites(v, fail) {
     if(!v.every(isRecipeId)) fail('favorites holds an ID that is not valid');
     return [...new Set(v.filter(isRecipeId))].slice(0, LIMITS.recipes);
 }
+// The names a platform's built-in queries use, which are the ones My environment can change.
+function environmentNames(platform) {
+    const names = new Set(platform === 'splunk' ? Object.keys(SPL_NAMES) : []);
+    if(platform !== 'splunk') Object.entries(dataFiles).filter(([file]) => file.startsWith('recipes-')).forEach(([, data]) => {
+        (Array.isArray(data?.recipes) ? data.recipes : []).forEach(r => (r?.variants?.[platform]?.lines || []).forEach(line => {
+            for(const m of JSON.stringify(line).matchAll(/\{\{table:([A-Za-z0-9_]+)\}\}/g)) names.add(m[1]);
+        }));
+    });
+    return [...names].sort();
+}
+// { platforms: [ids to show], names: { platform: { name: replacement } } }. Every replacement is an identifier of
+// that platform's language, so it cannot hold anything that would add to a query.
 function cleanEnvironment(v, fail) {
     if(v === undefined || v === null) return undefined;
     if(!isObject(v)) { fail('environment must be an object'); return undefined; }
-    return {}; // no keys are defined yet (Session 3)
+    const res = {};
+    Object.keys(v).filter(k => k !== 'platforms' && k !== 'names').forEach(k => fail(`environment "${showCodes(k.slice(0, 40))}" is not a known key`));
+    if(v.platforms !== undefined) {
+        if(!Array.isArray(v.platforms)) fail('environment.platforms must be a list');
+        else {
+            if(!v.platforms.every(p => Object.hasOwn(PLATFORMS, p))) fail('environment.platforms holds an unknown platform');
+            const known = Object.keys(PLATFORMS).filter(p => v.platforms.includes(p));
+            if(known.length) res.platforms = known;
+        }
+    }
+    if(v.names !== undefined) {
+        if(!isObject(v.names)) fail('environment.names must be an object');
+        else Object.keys(v.names).forEach(platform => {
+            if(!Object.hasOwn(PLATFORMS, platform) || !isObject(v.names[platform])) return fail(`environment.names: "${showCodes(platform.slice(0, 40))}" is not a platform with names`);
+            const known = environmentNames(platform), names = {};
+            Object.entries(v.names[platform]).forEach(([key, value]) => {
+                const where = `environment.names.${platform}: "${showCodes(key.slice(0, 40))}"`;
+                if(!known.includes(key)) return fail(`${where} is not a name the queries use`);
+                try { names[key] = ADAPTERS[PLATFORMS[platform].lang].identifier(value); }
+                catch(e) { fail(`${where} is ${e.message}`); }
+            });
+            if(Object.keys(names).length) (res.names || (res.names = {}))[platform] = names;
+        });
+    }
+    return res;
 }
 function pickAllowed(v, allowed, label, fail) {
     if(v === undefined || v === null) return {};
@@ -316,5 +354,14 @@ function pickAllowed(v, allowed, label, fail) {
     });
     return res;
 }
-const cleanSettings = (v, fail) => pickAllowed(v, { platform: Object.keys(PLATFORMS), unbackedCustom: [true, false] }, 'settings', fail);
+function cleanSettings(v, fail) {
+    const res = pickAllowed(v, { platform: Object.keys(PLATFORMS), unbackedCustom: [true, false] }, 'settings', fail);
+    // Where TotalOSINT is, if not next to this app. It is checked again each time it is opened.
+    const url = isObject(v) ? v.osintUrl : undefined;
+    if(url !== undefined && url !== '') {
+        if(typeof url === 'string' && url.length <= 500 && !badChar(url)) res.osintUrl = url;
+        else fail('settings "osintUrl" has an invalid value');
+    }
+    return res;
+}
 const cleanSuite = (v, fail) => pickAllowed(v, SUITE_VALUES, 'suite', fail);

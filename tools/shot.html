@@ -6,9 +6,10 @@
 <style>html, body { margin: 0; background: #888; overflow: hidden; } iframe { display: block; border: 0; }</style>
 </head>
 <body>
-<!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex, &recipe=<id>.
+<!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex|splunk, &recipe=<id>.
      state=busy: sample values, a left-out value, and options on. state=edited: busy with a hand-edited query.
      state=settings: busy, one custom recipe, and the Settings window. state=warning: the Reset Site window.
+     state=packet: a received handoff.
      &scroll=1: scrolls the one-column layout to the bottom. &focus=<CSS selector>: shows the focus ring. -->
 <iframe id="app"></iframe>
 <script>
@@ -42,6 +43,8 @@ frame.onload = () => {
     }
     if (state === 'settings') { run(`applyImport({ customRecipes: [JSON.parse(copyAsCustomText(current().recipe)).customRecipes[0]] }, true); openSettings();`); }
     if (state === 'warning') { w.openSettings(); w.confirmResetSite(); }
+    if (state === 'packet') w.receivePacket({ app: 'total', v: 1, kind: 'handoff', from: 'totalosint', note: 'From the phishing report', entities: [
+        { type: 'ip', sub: 'IPv4', value: '1.1.1.1', verdict: 'Malicious', note: 'Seen in proxy logs' }, { type: 'email', sub: 'Email', value: 'jane@contoso.com' }, { type: 'domain', sub: 'Domain', value: 'evil.com', verdict: 'Suspicious' }] });
     if (q.get('scroll')) w.document.querySelector('main').scrollTop = 99999;
     if (q.get('focus')) setTimeout(() => w.document.querySelector(q.get('focus')).focus({ focusVisible: true }), 200);
 };

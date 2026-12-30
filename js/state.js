@@ -1,13 +1,21 @@
 // === JS: App State ===
 // Every file in data/ that index.html loads. A file that did not load is reported by name.
-const DATA_FILES = ['recipes-identity', 'recipes-email', 'recipes-endpoint', 'recipes-network', 'recipes-search', 'defaults'];
+const DATA_FILES = ['recipes-identity', 'recipes-email', 'recipes-endpoint', 'recipes-network', 'recipes-search', 'recipes-cloud', 'defaults'];
 
 // Platforms are named by table family, not by portal.
 const PLATFORMS = {
     sentinel: { label: 'Microsoft Sentinel', short: 'Sentinel', lang: 'kql' },
     defender: { label: 'Defender XDR', short: 'Defender', lang: 'kql' },
-    cortex: { label: 'Cortex XDR / XSIAM', short: 'Cortex', lang: 'xql' }
+    cortex: { label: 'Cortex XDR / XSIAM', short: 'Cortex', lang: 'xql' },
+    splunk: { label: 'Splunk', short: 'Splunk', lang: 'spl' }
 };
+// Splunk index and source type names differ everywhere, so queries use these keys and My environment can change them.
+const SPL_NAMES = {
+    auth_index: '*', endpoint_index: '*', network_index: '*', email_index: '*', web_index: '*', change_index: '*',
+    windows_index: '*', o365_index: '*', search_index: '*', o365_sourcetype: 'o365:management:activity'
+};
+// How long a handoff waits for the other app.
+const HANDOFF = { timeout: 10000 };
 const START_RECIPE = 'identity.signin.overview'; // shown first
 const PARAM_TYPES = ['user', 'ip', 'domain', 'url', 'hash', 'email', 'host', 'file', 'process', 'text', 'regex', 'timerange', 'toggle'];
 const AREAS = { search: 'Search everywhere', identity: 'Identity', email: 'Email', endpoint: 'Endpoint', network: 'Network', cloud: 'Cloud', custom: 'Custom' };

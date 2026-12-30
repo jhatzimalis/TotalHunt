@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TotalHunt handoff sender (test fixture)</title>
+<style>body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; max-width: 760px; } textarea { width: 100%; height: 260px; font-family: Consolas, monospace; }</style>
+</head>
+<body>
+<!-- Plays TotalOSINT or TotalTriage for a manual check of ECOSYSTEM.md section 2. Run from disk. Use made-up values only. -->
+<p><label for="pick">Packet:</label>
+<select id="pick"><option value="good">Good</option><option value="missing">Asks for a recipe this copy lacks</option><option value="hostile">Hostile values</option><option value="bad">Wrong version (refused)</option><option value="silent">Send nothing (times out)</option></select>
+<button id="open">Open TotalHunt</button></p>
+<textarea id="text" aria-label="Packet" spellcheck="false"></textarea>
+<p id="log" role="status"></p>
+<script>
+const base = { app: 'total', v: 1, kind: 'handoff', from: 'totalosint', note: 'Test values' };
+const PACKETS = {
+    good: { ...base, target: { recipe: 'identity.signin.by-ip', platform: 'sentinel' }, entities: [
+        { type: 'ip', sub: 'IPv4', value: '203.0.113.10', verdict: 'Malicious' }, { type: 'email', sub: 'Email', value: 'jane.doe@contoso.com' }, { type: 'host', value: 'ws-001' }] },
+    missing: { ...base, from: 'totaltriage', target: { recipe: 'custom.not.here' }, entities: [{ type: 'user', value: 'jsmith' }] },
+    hostile: { ...base, note: '<img src=x onerror=alert(1)>', entities: [
+        { type: 'user', value: 'a"b) | where 1==1' }, { type: 'ip', value: '1.1.1.1\n8.8.8.8' }, { type: 'process', value: '" | delete x="' }, { type: 'registry', value: 'x' }] },
+    bad: { ...base, v: 2, entities: [] },
+    silent: null
+};
+const pick = document.getElementById('pick'), text = document.getElementById('text'), log = document.getElementById('log');
+const show = () => { text.value = PACKETS[pick.value] ? JSON.stringify(PACKETS[pick.value], null, 2) : ''; };
+pick.onchange = show;
+show();
+document.getElementById('open').onclick = () => {
+    const packet = text.value ? JSON.parse(text.value) : null;
+    const child = window.open('../index.html', '_blank');
+    log.textContent = child ? 'Waiting for ready…' : 'The browser blocked the window.';
+    const receive = e => {
+        if (e.source !== child || e.data?.kind !== 'ready') return;
+        window.removeEventListener('message', receive);
+        if (packet) child.postMessage(packet, '*');
+        log.textContent = packet ? 'Sent.' : 'Ready received. Nothing sent.';
+    };
+    window.addEventListener('message', receive);
+};
+</script>
+</body>
+</html>

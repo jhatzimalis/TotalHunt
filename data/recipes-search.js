@@ -14,7 +14,7 @@ totalhuntData('recipes-search', {
       "params": [
         {"id": "terms", "type": "text", "label": "Search for", "list": true, "hint": "An IP, hash, user, host, or any text, one per line. Any one matches.", "wildcard": true},
         {"id": "time", "type": "timerange", "default": "24h"},
-        {"id": "rows", "type": "toggle", "label": "Show the matching rows, not only the counts", "platforms": ["sentinel", "defender"]}
+        {"id": "rows", "type": "toggle", "label": "Show the matching rows, not only the counts", "platforms": ["sentinel", "defender", "splunk"]}
       ],
       "variants": {
         "sentinel": {
@@ -87,6 +87,26 @@ totalhuntData('recipes-search', {
             "https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/stages/config",
             "https://cortex-docs.paloaltonetworks.com/xql-command-reference-guide/readme/stages/comp",
             "https://cortex-docs.paloaltonetworks.com/xql-schema-reference/xdr-data-fields"
+          ],
+          "checked": "2026-12-30",
+          "ranInTenant": false
+        },
+        "splunk": {
+          "lines": [
+            {"t": "index={{table:search_index}} {{time}}"},
+            {"t": "(", "any": [{"t": "{{terms}}", "each": "terms"}], "end": ")"},
+            {"t": "| stats count as events, min(_time) as first_seen, max(_time) as last_seen by index, sourcetype", "unless": "rows"},
+            {"t": "| sort 0 - events", "unless": "rows"},
+            {"t": "| convert ctime(first_seen) ctime(last_seen)", "unless": "rows"},
+            {"t": "| head 1000", "when": "rows"}
+          ],
+          "limits": [
+            "Searches every index you can read, until you set one in Settings, My environment. Start with a short time range.",
+            "Matches indexed terms, and treats * as a wildcard.",
+            "Internal indexes, whose names start with _, are not included."
+          ],
+          "docs": [
+            "https://help.splunk.com/en/splunk-enterprise/spl-search-reference/10.0/search-commands/search"
           ],
           "checked": "2026-12-30",
           "ranInTenant": false

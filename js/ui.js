@@ -63,7 +63,12 @@ const byId = id => document.getElementById(id);
 const PRIVATE_FIELD = { spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', 'data-gramm': 'false' };
 
 const current = () => app.recipes.get(app.recipeId);
-const platformOf = recipe => recipe.variants[app.settings.platform] ? app.settings.platform : Object.keys(recipe.variants)[0];
+// The platforms My environment shows. The one in use stays listed, so a link to a hidden platform still works.
+const shownPlatforms = () => Object.keys(PLATFORMS).filter(id => !app.environment.platforms || app.environment.platforms.includes(id) || id === app.settings.platform);
+function platformOf(recipe) {
+    if(recipe.variants[app.settings.platform]) return app.settings.platform;
+    return shownPlatforms().find(id => recipe.variants[id]) || Object.keys(recipe.variants)[0];
+}
 const valuesOf = id => app.values[id] || (app.values[id] = {});
 const rejectedOf = id => app.rejected[id] || (app.rejected[id] = {});
 
@@ -122,6 +127,7 @@ function openRecipe(id, carry = false) {
             if(from.recipe.params.some(q => q.id === p.id && q.type === p.type) && to[p.id] === undefined && valuesOf(app.recipeId)[p.id] !== undefined) to[p.id] = valuesOf(app.recipeId)[p.id];
         });
     }
+    if(id !== app.recipeId) clearHandoffNote();
     app.recipeId = id;
     renderRecipeList(); renderRecipe();
 }
@@ -137,14 +143,15 @@ function renderRecipe() {
     byId('recipe-title').textContent = entry ? entry.recipe.title : 'No recipes';
     byId('recipe-shows').textContent = entry ? entry.recipe.shows : 'Check that the data files are next to index.html.';
     byId('custom-badge').classList.toggle('hidden', !entry?.custom);
-    ['copy-query', 'copy-custom'].forEach(id => byId(id).disabled = !entry);
+    ['copy-query', 'copy-custom', 'look-up'].forEach(id => byId(id).disabled = !entry);
     if(!entry) return;
     renderPlatforms(); renderInputs(); renderOutput(false); renderAbout();
 }
 
 function renderPlatforms() {
     const { recipe } = current(), chosen = platformOf(recipe), box = byId('platform-tabs');
-    keepFocus(box, () => box.replaceChildren(...Object.entries(PLATFORMS).map(([id, p]) => h('button', {
+    const shown = new Set([...shownPlatforms(), chosen]);
+    keepFocus(box, () => box.replaceChildren(...Object.entries(PLATFORMS).filter(([id]) => shown.has(id)).map(([id, p]) => h('button', {
         class: 'platform-tab', 'data-key': `platform:${id}`, 'aria-pressed': String(id === chosen), disabled: !recipe.variants[id],
         title: recipe.variants[id] ? p.label : `${p.label}: ${recipe.gaps?.[id] || 'this recipe has no query for it'}`, 'aria-label': p.label, onclick: () => setPlatform(id)
     }, p.short))));
@@ -265,6 +272,8 @@ function pasteValues(e, paramId) {
     const text = e.clipboardData?.getData('text/plain');
     if(!text) return;
     e.preventDefault();
+    // A handoff packet copied from another app is read as one, and asks before it fills anything.
+    if(looksLikePacket(text)) return receivePacket(text);
     // Whatever was already typed is read too, as its own entry.
     e.target.value = [e.target.value, text].filter(Boolean).join('\n');
     addTyped(e.target, paramId);
@@ -294,6 +303,7 @@ function moveRejected(from, looks) {
     byId(`p-${to.id}`).focus();
 }
 function clearInputs() {
+    clearHandoffNote();
     delete app.values[app.recipeId]; delete app.rejected[app.recipeId];
     byId('inputs').replaceChildren();
     renderInputs(); renderOutput(true);
@@ -322,6 +332,9 @@ function renderOutput(highlight) {
     const v = recipe.variants[platform];
     byId('check-note').textContent = current().custom ? 'Custom, not checked. Read it before you run it.'
         : `Checked against vendor docs ${v.checked}. ${v.ranInTenant ? 'Run in a tenant.' : 'Not run in a tenant.'}`;
+    const own = Object.entries(app.environment.names?.[platform] || {}).filter(([key]) => JSON.stringify(v.lines).includes(`{{table:${key}}}`));
+    if(own.length) byId('check-note').textContent += ` Uses your names: ${own.map(([key, name]) => `${key} = ${name}`).join(', ')}.`;
+    byId('look-up').disabled = !lookupEntities().length;
 }
 
 // Lines that were not in the previous query.

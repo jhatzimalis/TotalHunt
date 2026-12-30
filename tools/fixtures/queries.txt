@@ -65,6 +65,23 @@ config timeframe = 7d
 | filter auth_outcome in ("SUCCESS", "sucess")
 | fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product
 | sort desc _time
+=== identity.signin.overview | splunk | no inputs
+index=* tag=authentication earliest=-7d
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
+=== identity.signin.overview | splunk | sample values
+index=* tag=authentication earliest=-7d
+user IN ("jane.doe@contoso.com")
+src IN ("203.0.113.10")
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
+=== identity.signin.overview | splunk | sample values + okOnly
+index=* tag=authentication earliest=-7d
+user IN ("jane.doe@contoso.com")
+src IN ("203.0.113.10")
+action="success"
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
 === identity.signin.by-ip | sentinel | no inputs
 SigninLogs
 | where TimeGenerated > ago(7d)
@@ -132,6 +149,23 @@ config timeframe = 7d
 | filter auth_outcome in ("SUCCESS", "sucess")
 | comp count() as attempts, min(_time) as first_seen, max(_time) as last_seen, values(auth_outcome) as outcomes, values(auth_service) as services by auth_identity, action_local_ip, action_remote_ip
 | sort desc attempts
+=== identity.signin.by-ip | splunk | no inputs
+index=* tag=authentication earliest=-7d
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
+=== identity.signin.by-ip | splunk | sample values
+index=* tag=authentication earliest=-7d
+src IN ("203.0.113.10")
+user IN ("jane.doe@contoso.com")
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
+=== identity.signin.by-ip | splunk | sample values + okOnly
+index=* tag=authentication earliest=-7d
+src IN ("203.0.113.10")
+user IN ("jane.doe@contoso.com")
+action="success"
+| table _time, user, src, action, app, authentication_method, signature, reason, user_agent, dest, sourcetype
+| sort 0 - _time
 === identity.signin.failures | sentinel | no inputs
 SigninLogs
 | where TimeGenerated > ago(24h)
@@ -234,6 +268,34 @@ config timeframe = 24h
 | comp sum(is_failure) as failures, sum(is_success) as successes, count_distinct(auth_identity) as users, min(_time) as first_seen, max(_time) as last_seen by action_local_ip, action_remote_ip
 | filter failures > 0
 | sort desc users, desc failures
+=== identity.signin.failures | splunk | no inputs
+index=* tag=authentication earliest=-24h
+| fillnull value="-" src, user
+| eval failed=if(action="failure", 1, 0), succeeded=if(action="success", 1, 0)
+| stats sum(failed) as failures, sum(succeeded) as successes, min(_time) as first_seen, max(_time) as last_seen by src, user
+| where failures>0
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - failures
+=== identity.signin.failures | splunk | sample values
+index=* tag=authentication earliest=-24h
+user IN ("jane.doe@contoso.com")
+src IN ("203.0.113.10")
+| fillnull value="-" src, user
+| eval failed=if(action="failure", 1, 0), succeeded=if(action="success", 1, 0)
+| stats sum(failed) as failures, sum(succeeded) as successes, min(_time) as first_seen, max(_time) as last_seen by src, user
+| where failures>0
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - failures
+=== identity.signin.failures | splunk | sample values + spray
+index=* tag=authentication earliest=-24h
+user IN ("jane.doe@contoso.com")
+src IN ("203.0.113.10")
+| fillnull value="-" src, user
+| eval failed=if(action="failure", 1, 0), succeeded=if(action="success", 1, 0)
+| stats sum(failed) as failures, sum(succeeded) as successes, dc(user) as users, dc(eval(if(failed=1, user, null()))) as failed_users, min(_time) as first_seen, max(_time) as last_seen by src
+| where failures>0
+| convert ctime(first_seen) ctime(last_seen)
+| sort 0 - failed_users, - failures
 === identity.signin.baseline | sentinel | no inputs
 SigninLogs
 | where TimeGenerated > ago(30d)
@@ -341,6 +403,43 @@ config timeframe = 30d
 | comp sum(in_window) as in_alert_window, count() as total, min(_time) as first_seen, max(_time) as last_seen by auth_identity, action_local_ip, action_remote_ip, action_country, auth_client
 | alter before_window = subtract(total, in_alert_window)
 | sort desc in_alert_window
+=== identity.signin.baseline | splunk | no inputs
+index=* tag=authentication earliest=-30d
+| fillnull value="-" user, src, app, user_agent
+| eval in_window=if(_time>=relative_time(now(), "-24h"), 1, 0)
+| stats sum(in_window) as in_alert_window, count as total, min(_time) as first_seen, max(_time) as last_seen by user, src, app, user_agent
+| eval before_window=total-in_alert_window
+| sort 0 - in_alert_window
+| convert ctime(first_seen) ctime(last_seen)
+=== identity.signin.baseline | splunk | sample values
+index=* tag=authentication earliest=-30d
+user IN ("jane.doe@contoso.com")
+| fillnull value="-" user, src, app, user_agent
+| eval in_window=if(_time>=relative_time(now(), "-24h"), 1, 0)
+| stats sum(in_window) as in_alert_window, count as total, min(_time) as first_seen, max(_time) as last_seen by user, src, app, user_agent
+| eval before_window=total-in_alert_window
+| sort 0 - in_alert_window
+| convert ctime(first_seen) ctime(last_seen)
+=== identity.signin.baseline | splunk | sample values + newOnly
+index=* tag=authentication earliest=-30d
+user IN ("jane.doe@contoso.com")
+| fillnull value="-" user, src, app, user_agent
+| eval in_window=if(_time>=relative_time(now(), "-24h"), 1, 0)
+| stats sum(in_window) as in_alert_window, count as total, min(_time) as first_seen, max(_time) as last_seen by user, src, app, user_agent
+| eval before_window=total-in_alert_window
+| where before_window=0 AND in_alert_window>0
+| sort 0 - in_alert_window
+| convert ctime(first_seen) ctime(last_seen)
+=== identity.signin.baseline | splunk | sample values + okOnly
+index=* tag=authentication earliest=-30d
+user IN ("jane.doe@contoso.com")
+action="success"
+| fillnull value="-" user, src, app, user_agent
+| eval in_window=if(_time>=relative_time(now(), "-24h"), 1, 0)
+| stats sum(in_window) as in_alert_window, count as total, min(_time) as first_seen, max(_time) as last_seen by user, src, app, user_agent
+| eval before_window=total-in_alert_window
+| sort 0 - in_alert_window
+| convert ctime(first_seen) ctime(last_seen)
 === identity.account.changes | sentinel | no inputs
 AuditLogs
 | where TimeGenerated > ago(7d)
@@ -369,6 +468,18 @@ CloudAppEvents
 | where IPAddress in ("203.0.113.10")
 | project Timestamp, ActionType, Application, AccountDisplayName, IPAddress, CountryCode, ObjectName, RawEventData
 | order by Timestamp desc
+=== identity.account.changes | splunk | no inputs
+index=* sourcetype=o365:management:activity Workload=AzureActiveDirectory earliest=-7d
+Operation IN ("*security info*", "*Reset password*", "*Reset user password*", "*Change user password*", "*Change password*", "*Strong Authentication*", "*Add member to role*", "*Add eligible member to role*", "*Remove member from role*", "*StsRefreshTokenValidFrom*")
+| table _time, Operation, UserId, ObjectId, ClientIP, ActorIpAddress, ResultStatus
+| sort 0 - _time
+=== identity.account.changes | splunk | sample values
+index=* sourcetype=o365:management:activity Workload=AzureActiveDirectory earliest=-7d
+Operation IN ("*security info*", "*Reset password*", "*Reset user password*", "*Change user password*", "*Change password*", "*Strong Authentication*", "*Add member to role*", "*Add eligible member to role*", "*Remove member from role*", "*StsRefreshTokenValidFrom*")
+( UserId IN ("jane.doe@contoso.com") OR ObjectId IN ("jane.doe@contoso.com") )
+( ClientIP IN ("203.0.113.10") OR ActorIpAddress IN ("203.0.113.10") )
+| table _time, Operation, UserId, ObjectId, ClientIP, ActorIpAddress, ResultStatus
+| sort 0 - _time
 === identity.app.consent | sentinel | no inputs
 AuditLogs
 | where TimeGenerated > ago(30d)
@@ -397,6 +508,48 @@ CloudAppEvents
 | where RawEventData has_any ("Contoso Mailer") or ObjectName has_any ("Contoso Mailer")
 | project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, ObjectName, ActivityObjects, RawEventData
 | order by Timestamp desc
+=== identity.app.consent | splunk | no inputs
+index=* sourcetype=o365:management:activity Workload=AzureActiveDirectory earliest=-30d
+Operation IN ("*Consent to application*", "*Add delegated permission grant*", "*Add app role assignment grant to user*", "*Add app role assignment to service principal*", "*Add service principal*", "*Certificates and secrets management*", "*Add owner to application*", "*Add owner to service principal*")
+| table _time, Operation, UserId, ObjectId, ClientIP, ResultStatus
+| sort 0 - _time
+=== identity.app.consent | splunk | sample values
+index=* sourcetype=o365:management:activity Workload=AzureActiveDirectory earliest=-30d
+Operation IN ("*Consent to application*", "*Add delegated permission grant*", "*Add app role assignment grant to user*", "*Add app role assignment to service principal*", "*Add service principal*", "*Certificates and secrets management*", "*Add owner to application*", "*Add owner to service principal*")
+( UserId IN ("jane.doe@contoso.com") OR ObjectId IN ("jane.doe@contoso.com") )
+( "Contoso Mailer" )
+| table _time, Operation, UserId, ObjectId, ClientIP, ResultStatus
+| sort 0 - _time
+=== identity.session.activity | sentinel | no inputs
+SigninLogs
+| where TimeGenerated > ago(7d)
+| summarize Events = count(), IPs = dcount(IPAddress), IPList = make_set(IPAddress, 10), Apps = make_set(AppDisplayName, 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SessionId, UserPrincipalName
+| order by IPs desc, Events desc
+=== identity.session.activity | sentinel | sample values
+// NOT filtered by Users: this query has no place for it
+search in (SigninLogs, AADNonInteractiveUserSignInLogs, OfficeActivity, AuditLogs) "00000000-aaaa-bbbb-cccc-000000000000"
+| where TimeGenerated > ago(7d)
+| order by TimeGenerated asc
+=== identity.session.activity | defender | no inputs
+EntraIdSignInEvents
+| where Timestamp > ago(7d)
+| summarize Events = count(), IPs = dcount(IPAddress), IPList = make_set(IPAddress, 10), Apps = make_set(Application, 10), FirstSeen = min(Timestamp), LastSeen = max(Timestamp) by SessionId, AccountUpn
+| order by IPs desc, Events desc
+=== identity.session.activity | defender | sample values
+// NOT filtered by Users: this query has no place for it
+search in (EntraIdSignInEvents, CloudAppEvents) "00000000-aaaa-bbbb-cccc-000000000000"
+| where Timestamp > ago(7d)
+| order by Timestamp asc
+=== identity.session.activity | splunk | no inputs
+index=* sourcetype=o365:management:activity earliest=-7d
+| table _time, Workload, Operation, UserId, ObjectId, ClientIP
+| sort 0 _time
+=== identity.session.activity | splunk | sample values
+index=* sourcetype=o365:management:activity earliest=-7d
+( "00000000-aaaa-bbbb-cccc-000000000000" )
+( UserId IN ("jane.doe@contoso.com") OR ObjectId IN ("jane.doe@contoso.com") )
+| table _time, Workload, Operation, UserId, ObjectId, ClientIP
+| sort 0 _time
 === email.message.trace | sentinel | no inputs
 EmailEvents
 | where TimeGenerated > ago(7d)
@@ -445,6 +598,27 @@ EmailEvents
 | where DeliveryAction in ("Delivered", "Junked")
 | project Timestamp, SenderFromAddress, SenderMailFromAddress, SenderIPv4, RecipientEmailAddress, Subject, EmailDirection, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, DetectionMethods, AuthenticationDetails, UrlCount, AttachmentCount, NetworkMessageId
 | order by Timestamp desc
+=== email.message.trace | splunk | no inputs
+index=* tag=email earliest=-7d
+| table _time, src_user, recipient, subject, action, message_id, file_name, url
+| sort 0 - _time
+=== email.message.trace | splunk | sample values
+index=* tag=email earliest=-7d
+src_user IN ("billing@example.net")
+recipient IN ("jane.doe@contoso.com")
+( subject="*Invoice overdue*" )
+( url IN ("https://example.com/login") OR url="*example.com*" )
+| table _time, src_user, recipient, subject, action, message_id, file_name, url
+| sort 0 - _time
+=== email.message.trace | splunk | sample values + delivered
+index=* tag=email earliest=-7d
+src_user IN ("billing@example.net")
+recipient IN ("jane.doe@contoso.com")
+( subject="*Invoice overdue*" )
+( url IN ("https://example.com/login") OR url="*example.com*" )
+action="delivered"
+| table _time, src_user, recipient, subject, action, message_id, file_name, url
+| sort 0 - _time
 === email.message.recipients | sentinel | no inputs
 EmailEvents
 | where TimeGenerated > ago(7d)
@@ -527,6 +701,30 @@ EmailEvents
 | where NetworkMessageId in ((EmailAttachmentInfo | where Timestamp > ago(7d) | where SHA256 in~ ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") | project NetworkMessageId))
 | project Timestamp, RecipientEmailAddress, SenderFromAddress, Subject, DeliveryAction, DeliveryLocation, LatestDeliveryLocation, ThreatTypes, NetworkMessageId
 | order by RecipientEmailAddress asc, Timestamp asc
+=== email.message.recipients | splunk | no inputs
+index=* tag=email earliest=-7d
+| fillnull value="-" src_user, subject
+| stats count as messages, dc(recipient) as recipients, values(recipient) as recipient_list, values(action) as delivery, min(_time) as first_seen by src_user, subject
+| sort 0 - recipients
+=== email.message.recipients | splunk | sample values
+index=* tag=email earliest=-7d
+message_id IN ("00000000-1111-2222-3333-444444444444")
+src_user IN ("billing@example.net")
+( subject="*Invoice overdue*" )
+( url IN ("https://example.com/login") OR url="*example.com*" )
+file_hash IN ("d41d8cd98f00b204e9800998ecf8427e", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+| fillnull value="-" src_user, subject
+| stats count as messages, dc(recipient) as recipients, values(recipient) as recipient_list, values(action) as delivery, min(_time) as first_seen by src_user, subject
+| sort 0 - recipients
+=== email.message.recipients | splunk | sample values + perRecipient
+index=* tag=email earliest=-7d
+message_id IN ("00000000-1111-2222-3333-444444444444")
+src_user IN ("billing@example.net")
+( subject="*Invoice overdue*" )
+( url IN ("https://example.com/login") OR url="*example.com*" )
+file_hash IN ("d41d8cd98f00b204e9800998ecf8427e", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+| table _time, recipient, src_user, subject, action, message_id
+| sort 0 recipient, _time
 === email.url.clicks | sentinel | no inputs
 UrlClickEvents
 | where TimeGenerated > ago(7d)
@@ -567,6 +765,23 @@ UrlClickEvents
 | where ActionType == "ClickAllowed" or tobool(IsClickedThrough) == true
 | project Timestamp, AccountUpn, ActionType, IsClickedThrough, Url, IPAddress, Workload, ThreatTypes, NetworkMessageId
 | order by Timestamp desc
+=== email.url.clicks | splunk | no inputs
+index=* tag=web earliest=-7d
+| table _time, user, src, url, action, http_method, status, http_user_agent
+| sort 0 - _time
+=== email.url.clicks | splunk | sample values
+index=* tag=web earliest=-7d
+user IN ("jane.doe@contoso.com")
+( url IN ("https://example.com/login") OR url="*example.com*" )
+| table _time, user, src, url, action, http_method, status, http_user_agent
+| sort 0 - _time
+=== email.url.clicks | splunk | sample values + allowed
+index=* tag=web earliest=-7d
+user IN ("jane.doe@contoso.com")
+( url IN ("https://example.com/login") OR url="*example.com*" )
+action="allowed"
+| table _time, user, src, url, action, http_method, status, http_user_agent
+| sort 0 - _time
 === email.mailbox.rules | sentinel | no inputs
 OfficeActivity
 | where TimeGenerated > ago(30d)
@@ -616,6 +831,92 @@ CloudAppEvents
 | where tostring(RawEventData.Parameters) has_any ("ForwardTo", "RedirectTo", "ForwardAsAttachmentTo", "ForwardingSmtpAddress", "ForwardingAddress")
 | project Timestamp, AccountDisplayName, ActionType, IPAddress, CountryCode, ObjectName, Parameters = RawEventData.Parameters, RawEventData
 | order by Timestamp desc
+=== email.mailbox.rules | splunk | no inputs
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-30d
+Operation IN ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+| table _time, UserId, Operation, ObjectId, ClientIP, "Parameters{}.Name", "Parameters{}.Value"
+| sort 0 - _time
+=== email.mailbox.rules | splunk | sample values
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-30d
+Operation IN ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+( UserId IN ("jane.doe@contoso.com") OR MailboxOwnerUPN IN ("jane.doe@contoso.com") OR ObjectId="*jane.doe@contoso.com*" )
+( ClientIP="*203.0.113.10*" )
+| table _time, UserId, Operation, ObjectId, ClientIP, "Parameters{}.Name", "Parameters{}.Value"
+| sort 0 - _time
+=== email.mailbox.rules | splunk | sample values + forwardOnly
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-30d
+Operation IN ("New-InboxRule", "Set-InboxRule", "Set-Mailbox", "UpdateInboxRules")
+( UserId IN ("jane.doe@contoso.com") OR MailboxOwnerUPN IN ("jane.doe@contoso.com") OR ObjectId="*jane.doe@contoso.com*" )
+( ClientIP="*203.0.113.10*" )
+("ForwardTo" OR "RedirectTo" OR "ForwardAsAttachmentTo" OR "ForwardingSmtpAddress" OR "ForwardingAddress")
+| table _time, UserId, Operation, ObjectId, ClientIP, "Parameters{}.Name", "Parameters{}.Value"
+| sort 0 - _time
+=== email.mailbox.access | sentinel | no inputs
+OfficeActivity
+| where TimeGenerated > ago(7d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+| project TimeGenerated, UserId, MailboxOwnerUPN, Operation, ClientIP, Client_IPAddress, ClientInfoString, Folders, AffectedItems, Item
+| order by TimeGenerated desc
+=== email.mailbox.access | sentinel | sample values
+OfficeActivity
+| where TimeGenerated > ago(7d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+| where UserId in~ ("jane.doe@contoso.com") or MailboxOwnerUPN in~ ("jane.doe@contoso.com")
+| where ClientIP has_any ("203.0.113.10") or Client_IPAddress has_any ("203.0.113.10")
+| project TimeGenerated, UserId, MailboxOwnerUPN, Operation, ClientIP, Client_IPAddress, ClientInfoString, Folders, AffectedItems, Item
+| order by TimeGenerated desc
+=== email.mailbox.access | sentinel | sample values + sentOnly
+OfficeActivity
+| where TimeGenerated > ago(7d)
+| where OfficeWorkload =~ "Exchange"
+| where Operation in~ ("Send", "SendAs", "SendOnBehalf")
+| where UserId in~ ("jane.doe@contoso.com") or MailboxOwnerUPN in~ ("jane.doe@contoso.com")
+| where ClientIP has_any ("203.0.113.10") or Client_IPAddress has_any ("203.0.113.10")
+| project TimeGenerated, UserId, MailboxOwnerUPN, Operation, ClientIP, Client_IPAddress, ClientInfoString, Folders, AffectedItems, Item
+| order by TimeGenerated desc
+=== email.mailbox.access | defender | no inputs
+CloudAppEvents
+| where Timestamp > ago(7d)
+| where ActionType in~ ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, RawEventData
+| order by Timestamp desc
+=== email.mailbox.access | defender | sample values
+CloudAppEvents
+| where Timestamp > ago(7d)
+| where ActionType in~ ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, RawEventData
+| order by Timestamp desc
+=== email.mailbox.access | defender | sample values + sentOnly
+CloudAppEvents
+| where Timestamp > ago(7d)
+| where ActionType in~ ("Send", "SendAs", "SendOnBehalf")
+| where RawEventData has_any ("jane.doe@contoso.com")
+| where IPAddress in ("203.0.113.10")
+| project Timestamp, ActionType, AccountDisplayName, IPAddress, CountryCode, UserAgent, RawEventData
+| order by Timestamp desc
+=== email.mailbox.access | splunk | no inputs
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-7d
+Operation IN ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+| table _time, UserId, MailboxOwnerUPN, Operation, ClientIP, ClientIPAddress, ClientInfoString
+| sort 0 - _time
+=== email.mailbox.access | splunk | sample values
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-7d
+Operation IN ("MailItemsAccessed", "Send", "SendAs", "SendOnBehalf")
+( UserId IN ("jane.doe@contoso.com") OR MailboxOwnerUPN IN ("jane.doe@contoso.com") )
+( ClientIP="*203.0.113.10*" OR ClientIPAddress="*203.0.113.10*" )
+| table _time, UserId, MailboxOwnerUPN, Operation, ClientIP, ClientIPAddress, ClientInfoString
+| sort 0 - _time
+=== email.mailbox.access | splunk | sample values + sentOnly
+index=* sourcetype=o365:management:activity Workload=Exchange earliest=-7d
+Operation IN ("Send", "SendAs", "SendOnBehalf")
+( UserId IN ("jane.doe@contoso.com") OR MailboxOwnerUPN IN ("jane.doe@contoso.com") )
+( ClientIP="*203.0.113.10*" OR ClientIPAddress="*203.0.113.10*" )
+| table _time, UserId, MailboxOwnerUPN, Operation, ClientIP, ClientIPAddress, ClientInfoString
+| sort 0 - _time
 === endpoint.process.tree | sentinel | no inputs
 DeviceProcessEvents
 | where TimeGenerated > ago(24h)
@@ -666,6 +967,17 @@ config timeframe = 24h
 | filter to_string(action_process_os_pid) in ("4242") or to_string(actor_process_os_pid) in ("4242")
 | fields _time, agent_hostname, actor_effective_username, causality_actor_process_image_name, actor_process_image_name, actor_process_os_pid, actor_process_image_command_line, action_process_image_name, action_process_os_pid, action_process_image_command_line, action_process_image_sha256
 | sort asc agent_hostname, asc _time
+=== endpoint.process.tree | splunk | no inputs
+index=* tag=process tag=report earliest=-24h
+| table _time, dest, user, parent_process_name, parent_process_id, parent_process, process_name, process_id, process
+| sort 0 dest, _time
+=== endpoint.process.tree | splunk | sample values
+index=* tag=process tag=report earliest=-24h
+dest IN ("ws-001")
+( process_name IN ("powershell.exe") OR parent_process_name IN ("powershell.exe") )
+( process_id IN ("4242") OR parent_process_id IN ("4242") )
+| table _time, dest, user, parent_process_name, parent_process_id, parent_process, process_name, process_id, process
+| sort 0 dest, _time
 === endpoint.process.commandline | sentinel | no inputs
 DeviceProcessEvents
 | where TimeGenerated > ago(7d)
@@ -766,6 +1078,26 @@ config timeframe = 7d
 | filter action_process_image_command_line ~= "(?i)-enc\s+[a-z0-9+/=]{20,}"
 | fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_name, action_process_image_command_line, action_process_image_path, action_process_image_sha256
 | sort desc _time
+=== endpoint.process.commandline | splunk | no inputs
+index=* tag=process tag=report earliest=-7d
+| table _time, dest, user, parent_process_name, process_name, process
+| sort 0 - _time
+=== endpoint.process.commandline | splunk | sample values
+index=* tag=process tag=report earliest=-7d
+dest IN ("ws-001")
+( user="*jsmith*" )
+( process="*mimikatz*" OR process="*sekurlsa*" )
+| regex process="(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| table _time, dest, user, parent_process_name, process_name, process
+| sort 0 - _time
+=== endpoint.process.commandline | splunk | sample values + allTerms
+index=* tag=process tag=report earliest=-7d
+dest IN ("ws-001")
+( user="*jsmith*" )
+( process="*mimikatz*" AND process="*sekurlsa*" )
+| regex process="(?i)-enc\\s+[a-z0-9+/=]{20,}"
+| table _time, dest, user, parent_process_name, process_name, process
+| sort 0 - _time
 === endpoint.file.by-hash | sentinel | no inputs
 union withsource=SourceTable DeviceFileEvents, DeviceProcessEvents, DeviceImageLoadEvents, DeviceEvents
 | where TimeGenerated > ago(30d)
@@ -803,6 +1135,22 @@ config timeframe = 30d
 | filter action_file_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_process_image_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_module_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or actor_process_image_sha256 in ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") or action_file_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or action_process_image_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or action_module_md5 in ("d41d8cd98f00b204e9800998ecf8427e") or actor_process_image_md5 in ("d41d8cd98f00b204e9800998ecf8427e")
 | comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_file_path) as file_paths, values(action_process_image_path) as process_paths, values(actor_process_image_name) as run_by by agent_hostname
 | sort asc first_seen
+=== endpoint.file.by-hash | splunk | no inputs
+index=* ((tag=process tag=report) OR (tag=endpoint tag=filesystem)) earliest=-30d
+| eval hash=coalesce(file_hash, process_hash)
+| fillnull value="-" dest, file_name, process_name, hash
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen, values(file_path) as file_paths, values(process_path) as process_paths by dest, file_name, process_name, hash
+| sort 0 first_seen
+| convert ctime(first_seen) ctime(last_seen)
+=== endpoint.file.by-hash | splunk | sample values
+index=* ((tag=process tag=report) OR (tag=endpoint tag=filesystem)) earliest=-30d
+dest IN ("ws-001")
+( process_hash="*d41d8cd98f00b204e9800998ecf8427e*" OR process_hash="*da39a3ee5e6b4b0d3255bfef95601890afd80709*" OR process_hash="*e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855*" OR file_hash IN ("d41d8cd98f00b204e9800998ecf8427e", "da39a3ee5e6b4b0d3255bfef95601890afd80709", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") )
+| eval hash=coalesce(file_hash, process_hash)
+| fillnull value="-" dest, file_name, process_name, hash
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen, values(file_path) as file_paths, values(process_path) as process_paths by dest, file_name, process_name, hash
+| sort 0 first_seen
+| convert ctime(first_seen) ctime(last_seen)
 === endpoint.network.by-indicator | sentinel | no inputs
 DeviceNetworkEvents
 | where TimeGenerated > ago(7d)
@@ -842,6 +1190,20 @@ config timeframe = 7d
 | filter action_remote_ip in ("203.0.113.10") or action_external_hostname contains "example.com" or dns_query_name contains "example.com"
 | comp count() as events, min(_time) as first_seen, max(_time) as last_seen, values(action_remote_port) as ports by agent_hostname, actor_process_image_name, actor_effective_username, action_remote_ip, action_external_hostname, dns_query_name
 | sort asc first_seen
+=== endpoint.network.by-indicator | splunk | no inputs
+index=* ((tag=network tag=communicate) OR (tag=network tag=resolution tag=dns) OR tag=web) earliest=-7d
+| fillnull value="-" src, dest, query, user
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen, values(dest_port) as ports, values(url) as urls by src, dest, query, user
+| sort 0 first_seen
+| convert ctime(first_seen) ctime(last_seen)
+=== endpoint.network.by-indicator | splunk | sample values
+index=* ((tag=network tag=communicate) OR (tag=network tag=resolution tag=dns) OR tag=web) earliest=-7d
+src IN ("ws-001")
+( dest IN ("203.0.113.10") OR dest_ip IN ("203.0.113.10") OR query="*example.com*" OR dest="*example.com*" OR url="*example.com*" OR url="*https://example.com/login*" )
+| fillnull value="-" src, dest, query, user
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen, values(dest_port) as ports, values(url) as urls by src, dest, query, user
+| sort 0 first_seen
+| convert ctime(first_seen) ctime(last_seen)
 === endpoint.persistence.changes | sentinel | no inputs
 union
 (DeviceEvents | where TimeGenerated > ago(7d) | where ActionType == "ScheduledTaskCreated"),
@@ -888,6 +1250,226 @@ config timeframe = 7d
 | filter action_registry_key_name contains "\CurrentVersion\Run" or action_registry_key_name contains "\CurrentControlSet\Services" or action_evtlog_event_id in (4697, 4698, 4702) or (action_process_image_name in ("schtasks.exe", "sc.exe") and action_process_image_command_line contains "create")
 | fields _time, agent_hostname, actor_effective_username, actor_process_image_name, actor_process_image_command_line, action_registry_key_name, action_registry_value_name, action_registry_data, action_evtlog_event_id, action_evtlog_message, action_process_image_command_line
 | sort desc _time
+=== endpoint.persistence.changes | splunk | no inputs
+((index=* tag=service tag=report) OR (index=* tag=endpoint tag=registry registry_path IN ("*\\CurrentVersion\\Run*", "*\\CurrentControlSet\\Services\\*")) OR (index=* EventCode IN (4697, 4698, 4702))) earliest=-7d
+| table _time, dest, user, EventCode, service_name, service_path, registry_path, registry_value_data, TaskName
+| sort 0 - _time
+=== endpoint.persistence.changes | splunk | sample values
+((index=* tag=service tag=report) OR (index=* tag=endpoint tag=registry registry_path IN ("*\\CurrentVersion\\Run*", "*\\CurrentControlSet\\Services\\*")) OR (index=* EventCode IN (4697, 4698, 4702))) earliest=-7d
+dest IN ("ws-001")
+| table _time, dest, user, EventCode, service_name, service_path, registry_path, registry_value_data, TaskName
+| sort 0 - _time
+=== endpoint.logon.activity | sentinel | no inputs
+DeviceLogonEvents
+| where TimeGenerated > ago(24h)
+| project TimeGenerated, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by TimeGenerated desc
+=== endpoint.logon.activity | sentinel | sample values
+DeviceLogonEvents
+| where TimeGenerated > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| project TimeGenerated, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by TimeGenerated desc
+=== endpoint.logon.activity | sentinel | sample values + failedOnly
+DeviceLogonEvents
+| where TimeGenerated > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| where ActionType == "LogonFailed"
+| project TimeGenerated, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by TimeGenerated desc
+=== endpoint.logon.activity | sentinel | sample values + remoteOnly
+DeviceLogonEvents
+| where TimeGenerated > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| where LogonType in ("Network", "RemoteInteractive")
+| project TimeGenerated, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by TimeGenerated desc
+=== endpoint.logon.activity | sentinel | sample values + winEvents
+SecurityEvent
+| where TimeGenerated > ago(24h)
+| where EventID in (4624, 4625)
+| where Computer has_any ("ws-001")
+| where TargetUserName in~ ("jsmith")
+| where IpAddress in ("203.0.113.10")
+| project TimeGenerated, Computer, EventID, TargetDomainName, TargetUserName, LogonType, IpAddress, WorkstationName
+| order by TimeGenerated desc
+=== endpoint.logon.activity | defender | no inputs
+DeviceLogonEvents
+| where Timestamp > ago(24h)
+| project Timestamp, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by Timestamp desc
+=== endpoint.logon.activity | defender | sample values
+DeviceLogonEvents
+| where Timestamp > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| project Timestamp, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by Timestamp desc
+=== endpoint.logon.activity | defender | sample values + failedOnly
+DeviceLogonEvents
+| where Timestamp > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| where ActionType == "LogonFailed"
+| project Timestamp, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by Timestamp desc
+=== endpoint.logon.activity | defender | sample values + remoteOnly
+DeviceLogonEvents
+| where Timestamp > ago(24h)
+| where DeviceName has_any ("ws-001")
+| where AccountName in~ ("jsmith")
+| where RemoteIP in ("203.0.113.10")
+| where LogonType in ("Network", "RemoteInteractive")
+| project Timestamp, DeviceName, ActionType, LogonType, AccountDomain, AccountName, RemoteIP, RemoteDeviceName, FailureReason, InitiatingProcessFileName
+| order by Timestamp desc
+=== endpoint.logon.activity | cortex | no inputs
+config timeframe = 24h
+| dataset = xdr_data
+| filter action_evtlog_event_id in (4624, 4625)
+| fields _time, agent_hostname, action_evtlog_event_id, action_evtlog_username, action_evtlog_message
+| sort desc _time
+=== endpoint.logon.activity | cortex | sample values
+config timeframe = 24h
+| dataset = xdr_data
+| filter action_evtlog_event_id in (4624, 4625)
+| filter agent_hostname in ("ws-001")
+| filter action_evtlog_username contains "jsmith"
+| filter action_evtlog_message contains "203.0.113.10"
+| fields _time, agent_hostname, action_evtlog_event_id, action_evtlog_username, action_evtlog_message
+| sort desc _time
+=== endpoint.logon.activity | cortex | sample values + failedOnly
+config timeframe = 24h
+| dataset = xdr_data
+| filter action_evtlog_event_id = 4625
+| filter agent_hostname in ("ws-001")
+| filter action_evtlog_username contains "jsmith"
+| filter action_evtlog_message contains "203.0.113.10"
+| fields _time, agent_hostname, action_evtlog_event_id, action_evtlog_username, action_evtlog_message
+| sort desc _time
+=== endpoint.logon.activity | splunk | no inputs
+index=* tag=authentication earliest=-24h
+| table _time, dest, user, src, action, signature_id, signature, app
+| sort 0 - _time
+=== endpoint.logon.activity | splunk | sample values
+index=* tag=authentication earliest=-24h
+dest IN ("ws-001")
+( user="*jsmith*" )
+src IN ("203.0.113.10")
+| table _time, dest, user, src, action, signature_id, signature, app
+| sort 0 - _time
+=== endpoint.logon.activity | splunk | sample values + failedOnly
+index=* tag=authentication earliest=-24h
+dest IN ("ws-001")
+( user="*jsmith*" )
+src IN ("203.0.113.10")
+action="failure"
+| table _time, dest, user, src, action, signature_id, signature, app
+| sort 0 - _time
+=== endpoint.timeline.host | sentinel | no inputs
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceRegistryEvents, DeviceLogonEvents, DeviceEvents
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, SourceTable, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, ProcessCommandLine, RemoteIP, RemoteUrl, RegistryKey
+| order by TimeGenerated asc
+=== endpoint.timeline.host | sentinel | sample values
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceRegistryEvents, DeviceLogonEvents, DeviceEvents
+| where TimeGenerated > ago(1h)
+| where DeviceName has_any ("ws-001")
+| project TimeGenerated, SourceTable, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, ProcessCommandLine, RemoteIP, RemoteUrl, RegistryKey
+| order by TimeGenerated asc
+=== endpoint.timeline.host | defender | no inputs
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceRegistryEvents, DeviceLogonEvents, DeviceEvents
+| where Timestamp > ago(1h)
+| project Timestamp, SourceTable, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, ProcessCommandLine, RemoteIP, RemoteUrl, RegistryKey
+| order by Timestamp asc
+=== endpoint.timeline.host | defender | sample values
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceRegistryEvents, DeviceLogonEvents, DeviceEvents
+| where Timestamp > ago(1h)
+| where DeviceName has_any ("ws-001")
+| project Timestamp, SourceTable, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, FileName, FolderPath, ProcessCommandLine, RemoteIP, RemoteUrl, RegistryKey
+| order by Timestamp asc
+=== endpoint.timeline.host | cortex | no inputs
+config timeframe = 1h
+| dataset = xdr_data
+| fields _time, agent_hostname, event_type, event_sub_type, actor_effective_username, actor_process_image_name, action_process_image_command_line, action_file_path, action_remote_ip, action_external_hostname, action_registry_key_name, action_evtlog_event_id
+| sort asc _time
+=== endpoint.timeline.host | cortex | sample values
+config timeframe = 1h
+| dataset = xdr_data
+| filter agent_hostname in ("ws-001")
+| fields _time, agent_hostname, event_type, event_sub_type, actor_effective_username, actor_process_image_name, action_process_image_command_line, action_file_path, action_remote_ip, action_external_hostname, action_registry_key_name, action_evtlog_event_id
+| sort asc _time
+=== endpoint.timeline.host | splunk | no inputs
+index=* earliest=-1h
+| table _time, index, sourcetype, host, dest, user, action, parent_process_name, process, file_path, src, registry_path
+| sort 0 _time
+=== endpoint.timeline.host | splunk | sample values
+index=* earliest=-1h
+( dest IN ("ws-001") OR host IN ("ws-001") )
+| table _time, index, sourcetype, host, dest, user, action, parent_process_name, process, file_path, src, registry_path
+| sort 0 _time
+=== endpoint.defense.tampering | sentinel | no inputs
+union
+(DeviceProcessEvents | where TimeGenerated > ago(7d) | where ProcessCommandLine has_any ("Set-MpPreference", "Add-MpPreference", "DisableRealtimeMonitoring", "wevtutil", "Clear-EventLog") or (FileName in~ ("sc.exe", "net.exe") and ProcessCommandLine has_any ("stop", "delete", "disabled"))),
+(DeviceRegistryEvents | where TimeGenerated > ago(7d) | where RegistryKey has_any (@"\Windows Defender\Exclusions", @"\Windows Defender\Real-Time Protection"))
+| project TimeGenerated, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ProcessCommandLine, RegistryKey, RegistryValueName, RegistryValueData
+| order by TimeGenerated desc
+=== endpoint.defense.tampering | sentinel | sample values
+union
+(DeviceProcessEvents | where TimeGenerated > ago(7d) | where ProcessCommandLine has_any ("Set-MpPreference", "Add-MpPreference", "DisableRealtimeMonitoring", "wevtutil", "Clear-EventLog") or (FileName in~ ("sc.exe", "net.exe") and ProcessCommandLine has_any ("stop", "delete", "disabled"))),
+(DeviceRegistryEvents | where TimeGenerated > ago(7d) | where RegistryKey has_any (@"\Windows Defender\Exclusions", @"\Windows Defender\Real-Time Protection"))
+| where DeviceName has_any ("ws-001")
+| project TimeGenerated, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ProcessCommandLine, RegistryKey, RegistryValueName, RegistryValueData
+| order by TimeGenerated desc
+=== endpoint.defense.tampering | sentinel | sample values + winEvents
+SecurityEvent
+| where TimeGenerated > ago(7d)
+| where EventID in (1102, 4719)
+| where Computer has_any ("ws-001")
+| project TimeGenerated, Computer, EventID, Activity, SubjectDomainName, SubjectUserName
+| order by TimeGenerated desc
+=== endpoint.defense.tampering | defender | no inputs
+union
+(DeviceProcessEvents | where Timestamp > ago(7d) | where ProcessCommandLine has_any ("Set-MpPreference", "Add-MpPreference", "DisableRealtimeMonitoring", "wevtutil", "Clear-EventLog") or (FileName in~ ("sc.exe", "net.exe") and ProcessCommandLine has_any ("stop", "delete", "disabled"))),
+(DeviceRegistryEvents | where Timestamp > ago(7d) | where RegistryKey has_any (@"\Windows Defender\Exclusions", @"\Windows Defender\Real-Time Protection"))
+| project Timestamp, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ProcessCommandLine, RegistryKey, RegistryValueName, RegistryValueData
+| order by Timestamp desc
+=== endpoint.defense.tampering | defender | sample values
+union
+(DeviceProcessEvents | where Timestamp > ago(7d) | where ProcessCommandLine has_any ("Set-MpPreference", "Add-MpPreference", "DisableRealtimeMonitoring", "wevtutil", "Clear-EventLog") or (FileName in~ ("sc.exe", "net.exe") and ProcessCommandLine has_any ("stop", "delete", "disabled"))),
+(DeviceRegistryEvents | where Timestamp > ago(7d) | where RegistryKey has_any (@"\Windows Defender\Exclusions", @"\Windows Defender\Real-Time Protection"))
+| where DeviceName has_any ("ws-001")
+| project Timestamp, DeviceName, ActionType, InitiatingProcessAccountName, InitiatingProcessFileName, InitiatingProcessCommandLine, ProcessCommandLine, RegistryKey, RegistryValueName, RegistryValueData
+| order by Timestamp desc
+=== endpoint.defense.tampering | cortex | no inputs
+config timeframe = 7d
+| dataset = xdr_data
+| filter action_process_image_command_line contains "Set-MpPreference" or action_process_image_command_line contains "Add-MpPreference" or action_process_image_command_line contains "DisableRealtimeMonitoring" or action_process_image_command_line contains "wevtutil" or action_process_image_command_line contains "Clear-EventLog" or action_registry_key_name contains "\Windows Defender\Exclusions" or action_evtlog_event_id in (1102, 4719)
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_command_line, action_registry_key_name, action_evtlog_event_id
+| sort desc _time
+=== endpoint.defense.tampering | cortex | sample values
+config timeframe = 7d
+| dataset = xdr_data
+| filter agent_hostname in ("ws-001")
+| filter action_process_image_command_line contains "Set-MpPreference" or action_process_image_command_line contains "Add-MpPreference" or action_process_image_command_line contains "DisableRealtimeMonitoring" or action_process_image_command_line contains "wevtutil" or action_process_image_command_line contains "Clear-EventLog" or action_registry_key_name contains "\Windows Defender\Exclusions" or action_evtlog_event_id in (1102, 4719)
+| fields _time, agent_hostname, actor_effective_username, actor_process_image_name, action_process_image_command_line, action_registry_key_name, action_evtlog_event_id
+| sort desc _time
+=== endpoint.defense.tampering | splunk | no inputs
+((index=* tag=process tag=report process IN ("*Set-MpPreference*", "*Add-MpPreference*", "*DisableRealtimeMonitoring*", "*wevtutil*", "*Clear-EventLog*")) OR (index=* tag=endpoint tag=registry registry_path="*\\Windows Defender\\Exclusions*") OR (index=* EventCode IN (1102, 4719))) earliest=-7d
+| table _time, dest, user, parent_process_name, process, registry_path, EventCode
+| sort 0 - _time
+=== endpoint.defense.tampering | splunk | sample values
+((index=* tag=process tag=report process IN ("*Set-MpPreference*", "*Add-MpPreference*", "*DisableRealtimeMonitoring*", "*wevtutil*", "*Clear-EventLog*")) OR (index=* tag=endpoint tag=registry registry_path="*\\Windows Defender\\Exclusions*") OR (index=* EventCode IN (1102, 4719))) earliest=-7d
+dest IN ("ws-001")
+| table _time, dest, user, parent_process_name, process, registry_path, EventCode
+| sort 0 - _time
 === network.traffic.by-indicator | sentinel | no inputs
 CommonSecurityLog
 | where TimeGenerated > ago(24h)
@@ -918,6 +1500,130 @@ config timeframe = 24h
 | filter action_remote_ip in ("203.0.113.10") or action_local_ip in ("203.0.113.10") or action_external_hostname contains "example.com"
 | fields _time, _vendor, _product, agent_hostname, action_local_ip, action_remote_ip, action_remote_port, action_external_hostname
 | sort desc _time
+=== network.traffic.by-indicator | splunk | no inputs
+index=* ((tag=network tag=communicate) OR tag=web) earliest=-24h
+| table _time, sourcetype, vendor_product, action, src, src_port, dest, dest_port, transport, url, user, bytes_out, bytes_in
+| sort 0 - _time
+=== network.traffic.by-indicator | splunk | sample values
+index=* ((tag=network tag=communicate) OR tag=web) earliest=-24h
+( src IN ("203.0.113.10") OR src_ip IN ("203.0.113.10") OR dest IN ("203.0.113.10") OR dest_ip IN ("203.0.113.10") OR dest="*example.com*" OR url="*example.com*" OR url="*https://example.com/login*" )
+| table _time, sourcetype, vendor_product, action, src, src_port, dest, dest_port, transport, url, user, bytes_out, bytes_in
+| sort 0 - _time
+=== network.traffic.by-indicator | splunk | sample values + allowedOnly
+index=* ((tag=network tag=communicate) OR tag=web) earliest=-24h
+( src IN ("203.0.113.10") OR src_ip IN ("203.0.113.10") OR dest IN ("203.0.113.10") OR dest_ip IN ("203.0.113.10") OR dest="*example.com*" OR url="*example.com*" OR url="*https://example.com/login*" )
+action="allowed"
+| table _time, sourcetype, vendor_product, action, src, src_port, dest, dest_port, transport, url, user, bytes_out, bytes_in
+| sort 0 - _time
+=== network.dns.by-domain | sentinel | no inputs
+DnsEvents
+| where TimeGenerated > ago(24h)
+| summarize Lookups = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ClientIP, Name, QueryType, Computer
+| order by Lookups desc
+=== network.dns.by-domain | sentinel | sample values
+DnsEvents
+| where TimeGenerated > ago(24h)
+| where Name has_any ("example.com")
+| where ClientIP in ("203.0.113.10")
+| summarize Lookups = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by ClientIP, Name, QueryType, Computer
+| order by Lookups desc
+=== network.dns.by-domain | defender | no inputs
+DeviceEvents
+| where Timestamp > ago(24h)
+| where ActionType == "DnsQueryResponse"
+| project Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields
+| order by Timestamp desc
+=== network.dns.by-domain | defender | sample values
+DeviceEvents
+| where Timestamp > ago(24h)
+| where ActionType == "DnsQueryResponse"
+| where DeviceName has_any ("ws-001")
+| where AdditionalFields has_any ("example.com")
+| project Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, AdditionalFields
+| order by Timestamp desc
+=== network.dns.by-domain | cortex | no inputs
+config timeframe = 24h
+| dataset = xdr_data
+| filter dns_query_name != null
+| comp count() as lookups, min(_time) as first_seen, max(_time) as last_seen by agent_hostname, actor_process_image_name, dns_query_name, dns_query_type
+| sort desc lookups
+=== network.dns.by-domain | cortex | sample values
+config timeframe = 24h
+| dataset = xdr_data
+| filter dns_query_name != null
+| filter agent_hostname in ("ws-001")
+| filter dns_query_name contains "example.com"
+| comp count() as lookups, min(_time) as first_seen, max(_time) as last_seen by agent_hostname, actor_process_image_name, dns_query_name, dns_query_type
+| sort desc lookups
+=== network.dns.by-domain | splunk | no inputs
+index=* tag=network tag=resolution tag=dns earliest=-24h
+| fillnull value="-" src, query, record_type, reply_code
+| stats count as lookups, min(_time) as first_seen, max(_time) as last_seen by src, query, record_type, reply_code
+| sort 0 - lookups
+| convert ctime(first_seen) ctime(last_seen)
+=== network.dns.by-domain | splunk | sample values
+index=* tag=network tag=resolution tag=dns earliest=-24h
+( query="*example.com*" )
+( src IN ("203.0.113.10") OR src IN ("ws-001") )
+| fillnull value="-" src, query, record_type, reply_code
+| stats count as lookups, min(_time) as first_seen, max(_time) as last_seen by src, query, record_type, reply_code
+| sort 0 - lookups
+| convert ctime(first_seen) ctime(last_seen)
+=== network.egress.volume | sentinel | no inputs
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| summarize SentBytes = sum(SentBytes), ReceivedBytes = sum(ReceivedBytes), Connections = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIP, DestinationIP, DestinationHostName
+| top 100 by SentBytes
+=== network.egress.volume | sentinel | sample values
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| where SourceIP in ("203.0.113.10")
+| summarize SentBytes = sum(SentBytes), ReceivedBytes = sum(ReceivedBytes), Connections = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIP, DestinationIP, DestinationHostName
+| top 100 by SentBytes
+=== network.egress.volume | sentinel | sample values + externalOnly
+CommonSecurityLog
+| where TimeGenerated > ago(24h)
+| where SourceIP in ("203.0.113.10")
+| where isnotempty(DestinationIP) and not(ipv4_is_private(DestinationIP))
+| summarize SentBytes = sum(SentBytes), ReceivedBytes = sum(ReceivedBytes), Connections = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SourceIP, DestinationIP, DestinationHostName
+| top 100 by SentBytes
+=== network.egress.volume | cortex | no inputs
+config timeframe = 24h
+| preset = network_story
+| comp sum(action_total_upload) as uploaded, sum(action_total_download) as downloaded, count() as events by agent_hostname, action_local_ip, action_remote_ip, action_external_hostname
+| sort desc uploaded
+| limit 100
+=== network.egress.volume | cortex | sample values
+config timeframe = 24h
+| preset = network_story
+| filter action_local_ip in ("203.0.113.10")
+| comp sum(action_total_upload) as uploaded, sum(action_total_download) as downloaded, count() as events by agent_hostname, action_local_ip, action_remote_ip, action_external_hostname
+| sort desc uploaded
+| limit 100
+=== network.egress.volume | splunk | no inputs
+index=* tag=network tag=communicate earliest=-24h
+| fillnull value="-" src, dest
+| stats sum(bytes_out) as sent, sum(bytes_in) as received, count as connections, min(_time) as first_seen, max(_time) as last_seen by src, dest
+| sort 0 - sent
+| head 100
+| convert ctime(first_seen) ctime(last_seen)
+=== network.egress.volume | splunk | sample values
+index=* tag=network tag=communicate earliest=-24h
+src IN ("203.0.113.10")
+| fillnull value="-" src, dest
+| stats sum(bytes_out) as sent, sum(bytes_in) as received, count as connections, min(_time) as first_seen, max(_time) as last_seen by src, dest
+| sort 0 - sent
+| head 100
+| convert ctime(first_seen) ctime(last_seen)
+=== network.egress.volume | splunk | sample values + externalOnly
+index=* tag=network tag=communicate earliest=-24h
+src IN ("203.0.113.10")
+NOT (dest="10.0.0.0/8" OR dest="172.16.0.0/12" OR dest="192.168.0.0/16")
+| fillnull value="-" src, dest
+| stats sum(bytes_out) as sent, sum(bytes_in) as received, count as connections, min(_time) as first_seen, max(_time) as last_seen by src, dest
+| sort 0 - sent
+| head 100
+| convert ctime(first_seen) ctime(last_seen)
 === search.any.keyword | sentinel | no inputs
 union withsource=SourceTable *
 | where TimeGenerated > ago(24h)
@@ -953,3 +1659,63 @@ config timeframe = 24h
 === search.any.keyword | cortex | sample values
 config timeframe = 24h
 | search "mimikatz", "sekurlsa" mode=all
+=== search.any.keyword | splunk | no inputs
+index=* earliest=-24h
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen by index, sourcetype
+| sort 0 - events
+| convert ctime(first_seen) ctime(last_seen)
+=== search.any.keyword | splunk | sample values
+index=* earliest=-24h
+( "mimikatz" OR "sekurlsa" )
+| stats count as events, min(_time) as first_seen, max(_time) as last_seen by index, sourcetype
+| sort 0 - events
+| convert ctime(first_seen) ctime(last_seen)
+=== search.any.keyword | splunk | sample values + rows
+index=* earliest=-24h
+( "mimikatz" OR "sekurlsa" )
+| head 1000
+=== cloud.audit.by-actor | sentinel | no inputs
+AzureActivity
+| where TimeGenerated > ago(24h)
+| project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, ActivityStatusValue, ResourceGroup, _ResourceId
+| order by TimeGenerated desc
+=== cloud.audit.by-actor | sentinel | sample values
+AzureActivity
+| where TimeGenerated > ago(24h)
+| where Caller in~ ("jane.doe@contoso.com")
+| where CallerIpAddress in ("203.0.113.10")
+| project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, ActivityStatusValue, ResourceGroup, _ResourceId
+| order by TimeGenerated desc
+=== cloud.audit.by-actor | sentinel | sample values + writesOnly
+AzureActivity
+| where TimeGenerated > ago(24h)
+| where Caller in~ ("jane.doe@contoso.com")
+| where CallerIpAddress in ("203.0.113.10")
+| where OperationNameValue has_any ("write", "delete", "action")
+| project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, ActivityStatusValue, ResourceGroup, _ResourceId
+| order by TimeGenerated desc
+=== cloud.audit.by-actor | splunk | no inputs
+index=* tag=change earliest=-24h
+| table _time, user, src, action, object_category, object, status, vendor_product
+| sort 0 - _time
+=== cloud.audit.by-actor | splunk | sample values
+index=* tag=change earliest=-24h
+user IN ("jane.doe@contoso.com")
+src IN ("203.0.113.10")
+| table _time, user, src, action, object_category, object, status, vendor_product
+| sort 0 - _time
+=== cloud.storage.access | sentinel | no inputs
+StorageBlobLogs
+| where TimeGenerated > ago(24h)
+| where OperationName in ("GetBlob", "ListBlobs", "CopyBlob")
+| summarize Requests = count(), Bytes = sum(ResponseBodySize), Objects = dcount(Uri), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by AccountName, CallerIpAddress, RequesterUpn, AuthenticationType, OperationName
+| order by Bytes desc
+=== cloud.storage.access | sentinel | sample values
+StorageBlobLogs
+| where TimeGenerated > ago(24h)
+| where OperationName in ("GetBlob", "ListBlobs", "CopyBlob")
+| where RequesterUpn in~ ("jane.doe@contoso.com")
+| where CallerIpAddress has_any ("203.0.113.10")
+| where AccountName in~ ("contosostorage")
+| summarize Requests = count(), Bytes = sum(ResponseBodySize), Objects = dcount(Uri), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by AccountName, CallerIpAddress, RequesterUpn, AuthenticationType, OperationName
+| order by Bytes desc
