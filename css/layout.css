@@ -28,7 +28,10 @@ main { flex: 1; display: flex; overflow: hidden; min-height: 0; }
 .recipe-open { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; background: none; border: none; color: inherit; font: inherit; font-size: 0.85rem; padding: 7px 4px 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
 .fav.on { color: var(--accent-line); }
 .tag { flex-shrink: 0; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.empty-hint { margin: 16px 12px; font-size: 0.85rem; color: var(--text-muted); }
+.empty-hint { margin: 16px 12px 8px; font-size: 0.85rem; color: var(--text-muted); }
+.empty-action { margin: 0 12px; }
+.narrow-only { display: none; }
+#recipe-title:focus:not(:focus-visible) { outline: none; }
 
 /* === CSS: Query === */
 .recipe-head { padding: 12px 16px 8px; }

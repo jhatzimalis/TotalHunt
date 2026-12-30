@@ -27,10 +27,12 @@ function buildCatalog(files, browser) {
 
 const areaOf = r => r.area || r.id.split('.')[0];
 
-// Search by plain words. Every word must appear; a title match ranks higher.
-const SEARCH_STOPWORDS = new Set(['a', 'an', 'the', 'of', 'for', 'in', 'on', 'to', 'who', 'what', 'did', 'does', 'is', 'was', 'i', 'my', 'and', 'or']);
+// Search by plain words. Every word must appear; a title match ranks higher. Ties keep the order of the data files,
+// which puts the most used recipe of an area first.
+const SEARCH_STOPWORDS = new Set(['a', 'an', 'the', 'of', 'for', 'in', 'on', 'to', 'who', 'what', 'did', 'does', 'is', 'was', 'i', 'my', 'and', 'or', 'this', 'that', 'from', 'do']);
 function searchRecipes(text, have) {
-    const words = text.toLowerCase().replace(/[-_.]/g, ' ').split(/\s+/).filter(w => w && !SEARCH_STOPWORDS.has(w));
+    const words = text.toLowerCase().replace(/[-_.]/g, ' ').split(/\s+/)
+        .filter(w => w && !SEARCH_STOPWORDS.has(w)).map(w => w.length > 3 ? w.replace(/s$/, '') : w); // "logins" finds "login"
     const flat = s => s.toLowerCase().replace(/[-_.]/g, ' ');
     return [...app.recipes.values()].map(({ recipe }) => {
         if(have && !recipe.params.some(p => HAVE[have].includes(p.type))) return null;
@@ -38,5 +40,5 @@ function searchRecipes(text, have) {
         const all = `${title} ${rest}`, joined = all.replace(/ /g, '');
         if(!words.every(w => all.includes(w) || joined.includes(w))) return null;
         return { recipe, score: words.filter(w => title.includes(w)).length };
-    }).filter(Boolean).sort((a, b) => b.score - a.score || a.recipe.title.localeCompare(b.recipe.title)).map(x => x.recipe);
+    }).filter(Boolean).sort((a, b) => b.score - a.score).map(x => x.recipe);
 }

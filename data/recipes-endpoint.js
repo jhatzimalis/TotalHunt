@@ -6,7 +6,7 @@ totalhuntData('recipes-endpoint', {
     {
       "id": "endpoint.process.tree",
       "title": "A process, its parents, and its children",
-      "keywords": ["process", "parent", "child", "tree", "pid", "execution", "lineage", "device"],
+      "keywords": ["process", "parent", "child", "tree", "pid", "execution", "lineage", "device", "suspicious process"],
       "attack": ["T1059"],
       "shows": "Process starts where the named process or ID is the process itself, its parent, or its grandparent.",
       "lookFor": [
@@ -1016,7 +1016,7 @@ totalhuntData('recipes-endpoint', {
     {
       "id": "endpoint.defense.tampering",
       "title": "Security tools stopped, exclusions added, logs cleared",
-      "keywords": ["tamper", "defender", "antivirus", "exclusion", "clear logs", "wevtutil", "1102", "disable", "edr"],
+      "keywords": ["tamper", "defender", "antivirus", "exclusion", "clear logs", "wevtutil", "1102", "disable", "edr", "antivirus disabled", "defender disabled"],
       "attack": ["T1685"],
       "shows": "Commands and registry changes that weaken Microsoft Defender Antivirus, stop services, or clear event logs.",
       "lookFor": ["Exclusions for folders that attackers use, such as Temp or Public.", "Logs cleared, or services stopped, shortly before other activity.", "These commands run by an unexpected account or parent process."],

@@ -27,6 +27,8 @@ const pick = document.getElementById('pick'), text = document.getElementById('te
 const show = () => { text.value = PACKETS[pick.value] ? JSON.stringify(PACKETS[pick.value], null, 2) : ''; };
 pick.onchange = show;
 show();
+// On a real origin this would be a page on the site that sends packets to the app.
+if (location.protocol !== 'file:') { document.getElementById('open').disabled = true; log.textContent = 'Open this page from disk.'; }
 document.getElementById('open').onclick = () => {
     const packet = text.value ? JSON.parse(text.value) : null;
     const child = window.open('../index.html', '_blank');

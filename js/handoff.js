@@ -156,7 +156,7 @@ function usePacket() {
         delete rejectedOf(id)[paramId];
     });
     byId('inputs').replaceChildren(); // text typed for the old values must not be carried over
-    openRecipe(id);
+    pickRecipe(id);
     if(unplaced.length) showToast(`${unplaced.length} value${unplaced.length === 1 ? ' has' : 's have'} no field in this recipe and ${unplaced.length === 1 ? 'was' : 'were'} left out.`, 'warning');
 }
 

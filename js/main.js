@@ -21,7 +21,17 @@ function setupListeners() {
     placeAbout(narrow.matches);
     document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
     ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { pointerDown = false; }, true));
-    byId('recipe-search').addEventListener('input', e => { app.filter.text = e.target.value.trim(); renderRecipeList(); });
+    byId('recipe-search').addEventListener('input', e => {
+        app.filter.text = e.target.value.trim();
+        renderRecipeList();
+        const n = searchRecipes(app.filter.text, app.filter.have).length;
+        announce(app.filter.text ? `${n} recipe${n === 1 ? ' matches' : 's match'}.` : '');
+    });
+    byId('recipe-search').addEventListener('keydown', e => {
+        if(e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.isComposing) return;
+        const [first] = searchRecipes(app.filter.text, app.filter.have);
+        if(app.filter.text && first) { e.preventDefault(); pickRecipe(first.id); }
+    });
     byId('have-filter').addEventListener('click', e => {
         const btn = e.target.closest('button');
         if(btn) { app.filter.have = btn.dataset.have; renderRecipeList(); }

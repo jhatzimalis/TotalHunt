@@ -1074,13 +1074,14 @@ async function busy(width, height) {
     await load({ totalhunt_custom_recipes: [custom()] }, width, height);
     paste('users', 'jane@contoso.com, 1.1.1.1, a-very-long-user-name-that-goes-on-and-on-and-on@a-very-long-domain-name-for-testing.example.com'); paste('ips', '8.8.8.8');
 }
-const DIALOGS = { 'settings-modal': () => w.openSettings(), 'packet-modal': () => w.receivePacket(PACKET({ note: 'n' })), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); } };
+const DIALOGS = { 'settings-modal': () => w.openSettings(), 'packet-modal': () => w.receivePacket(PACKET({ note: 'n' })), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); }, 'guide-modal': () => w.openDialog('guide-modal') };
 const visible = root => [...root.querySelectorAll('button, input, select, textarea, a[href]')].filter(el => !el.disabled && el.getClientRects().length);
 const describe = el => el.outerHTML.slice(0, 90);
 const accessibleName = el => (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(' ').map(id => $(id)?.textContent || '').join(' ').trim() || [...(el.labels || [])].map(l => l.textContent).join(' ') || (['BUTTON', 'A'].includes(el.tagName) ? el.textContent : '')).trim();
 test('a11y: every control is native and named, and IDs are unique', async () => {
     await busy(); w.openSettings();
-    const list = all('button, input, select, textarea, a[href], [onclick], [tabindex]');
+    // tabindex="-1" takes focus from a script only, as the recipe title does after a pick on a phone.
+    const list = all('button, input, select, textarea, a[href], [onclick], [tabindex]:not([tabindex="-1"])');
     ok(list.length > 40, 'only ' + list.length);
     list.forEach(el => {
         ok(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName), 'not native: ' + describe(el));
@@ -1132,6 +1133,7 @@ test('zoom is allowed and reduced motion is respected', () => {
     const controls = () => visible(w.document).filter(el => !el.closest('.toggle-switch')).forEach(el => { const r = el.getBoundingClientRect(); ok(r.right <= w.innerWidth + 1 && r.left >= -1, 'off screen: ' + describe(el)); });
     PLATFORM_IDS.forEach(p => { choose(p); check(p); controls(); });
     w.openSettings(); check('settings');
+    w.closeDialog('settings-modal'); w.openDialog('guide-modal'); check('guide');
 }));
 test('layout: on a phone the query comes before the inputs and everything is reachable', async () => {
     await busy(390, 700);
@@ -1144,6 +1146,100 @@ test('layout: the text box and its backdrop wrap the same way', async () => {
     await busy(390, 700);
     const a = $('query-output'), b = $('query-backdrop');
     eq([a.clientWidth, a.scrollHeight], [b.clientWidth, b.scrollHeight]);
+});
+
+// --- Release (Session 4) ---
+const keydown = (el, key, extra) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }));
+const found = text => get(`searchRecipes(${JSON.stringify(text)}, '').map(r => r.id)`);
+test('search: plain questions find their recipe first', () => {
+    const cases = { 'sign in': ID, 'failed logins': 'identity.signin.failures', 'new mfa method': 'identity.account.changes', 'admin role added': 'identity.account.changes',
+        'blocked traffic': 'network.traffic.by-indicator', 'antivirus disabled': 'endpoint.defense.tampering', 'suspicious process': 'endpoint.process.tree',
+        'where else is this ip': 'search.any.keyword', 'who clicked the link': 'email.url.clicks' };
+    Object.entries(cases).forEach(([text, id]) => eq(found(text)[0], id, text + ':'));
+});
+test('search: Enter opens the first match, and no match offers the search of every table', () => {
+    search('password spray'); keydown($('recipe-search'), 'Enter');
+    eq(w.app.recipeId, 'identity.signin.failures');
+    search(''); keydown($('recipe-search'), 'Enter'); eq(w.app.recipeId, 'identity.signin.failures', 'Enter on an empty search:');
+    search('zzzz'); clickText('.empty-action', 'Search every table instead');
+    eq(w.app.recipeId, 'search.any.keyword');
+});
+test('keys: Ctrl+Enter copies the query, typed values included, and not behind a window', async () => {
+    field('ips').value = '1.1.1.1'; field('ips').focus();
+    keydown(field('ips'), 'Enter', { ctrlKey: true }); await sleep(50);
+    ok(w.clip.text?.includes('"1.1.1.1"'), w.clip.text);
+    w.clip.text = null; keydown(w.document.body, 'Enter', { metaKey: true }); await sleep(50);
+    ok(w.clip.text?.includes('SigninLogs'), 'Cmd+Enter');
+    w.clip.text = null; w.openSettings(); keydown(w.document.activeElement, 'Enter', { ctrlKey: true }); await sleep(50);
+    eq(w.clip.text, null);
+});
+test('phone: picking a recipe or Run next brings its query into view', async () => {
+    await load({}, 390, 700);
+    const top = () => $('recipe-title').getBoundingClientRect().top;
+    all('.recipe-open').find(b => b.dataset.key === 'open:email.url.clicks').click();
+    eq(w.document.activeElement.id, 'recipe-title'); ok(top() >= 0 && top() < 200, 'title at ' + top());
+    w.document.querySelector('main').scrollTop = 99999;
+    const next = w.document.querySelector('#about section:last-of-type .link-btn'), name = next.textContent; next.click();
+    eq($('recipe-title').textContent, name); ok(top() >= 0 && top() < 200, 'after Run next at ' + top());
+});
+test('phone: Copy stays on screen while the inputs are filled in', async () => {
+    await load({}, 390, 700);
+    ok($('copy-query-narrow').getClientRects().length, 'not shown');
+    field('ips').scrollIntoView({ block: 'start' });
+    const r = $('copy-query-narrow').getBoundingClientRect(); ok(r.top >= 0 && r.bottom <= w.innerHeight, 'off screen at ' + r.top);
+    paste('ips', '8.8.8.8'); $('copy-query-narrow').click(); await sleep(50);
+    ok(w.clip.text.includes('"8.8.8.8"'), w.clip.text);
+    await load(); eq($('copy-query-narrow').getClientRects().length, 0, 'shown on a wide screen:');
+});
+test('guide: opens from the header, and its worked example is what the app builds', () => {
+    ok(!isOpen('guide-modal'), 'opened by itself');
+    w.document.querySelector('[title="Quick guide"]').click(); ok(isOpen('guide-modal'), 'closed');
+    paste('users', $('guide-value').textContent); toggle('okOnly');
+    field('time').value = '24h'; field('time').dispatchEvent(new w.Event('change', { bubbles: true }));
+    eq($('guide-query').textContent.replace(/\r/g, ''), output());
+});
+
+test('a11y: the number of matches and left-out values are announced', () => {
+    search('password spray'); eq($('announce').textContent, '1 recipe matches.');
+    search(''); eq($('announce').textContent, '');
+    paste('ips', '1.1.1.1, evil.com'); eq($('announce').textContent, '1 in the list, 1 left out.');
+    eq([$('announce').getAttribute('role'), $('announce').className], ['status', 'sr-only']);
+});
+
+// --- Security rules (ECOSYSTEM.md sections 2 and 3), one test each where none is above ---
+const appCode = () => all('script[src^="./js/"]').map(el => el.getAttribute('src')).filter(p => !p.includes('tlds')).map(p => readFile('.' + p)).join('\n').replace(/^\s*\/\/.*$/gm, '');
+test('security: the policy is exactly the family one', () => {
+    eq(w.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content, "default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'self' file: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'");
+    eq(w.document.head.children[1].getAttribute('http-equiv'), 'Content-Security-Policy', 'not first after the charset:');
+});
+test('security: no call can reach the network, and nothing becomes markup', () => {
+    const code = appCode();
+    eq(code.match(/sendBeacon|WebSocket|EventSource|RTCPeerConnection|new Image\b|\bimport\s*\(|\beval\s*\(|new Function|document\.write|insertAdjacentHTML|outerHTML\s*=/g), null);
+    eq(code.match(/innerHTML\s*=/g).length, 1, 'innerHTML is only in the shared showToast, which escapes:');
+    eq(code.match(/localStorage\.clear\(/g), null);
+});
+test('security: tabs open through openExternal, except the one handoff', () => {
+    eq(appCode().match(/window\.open\([^)]*\)/g).sort(), ["window.open(url, '_blank')", "window.open(url, '_blank', 'noopener,noreferrer')"]);
+    all('a[target="_blank"]').forEach(a => eq(a.rel, 'noopener noreferrer'));
+});
+test('security: the links of a custom recipe show the whole address, and ask when it may hold a secret', async () => {
+    const link = 'https://example.org/x/signinlogs?token=abc';
+    await load({ totalhunt_custom_recipes: [custom('doc', { variants: { sentinel: { lines: [{ t: 'SigninLogs' }], docs: ['https://example.org/y/signinlogs', link] } } })] });
+    w.openRecipe('custom.test.doc');
+    const buttons = all('#about .link-btn');
+    eq(buttons.map(b => b.textContent), ['https://example.org/y/signinlogs', link]);
+    buttons[0].click(); eq(w.opened.length, 1);
+    buttons[1].click(); eq(w.opened.length, 1, 'opened without asking'); ok(isOpen('warning-modal'), 'no question');
+    confirmIt(); eq(w.opened.at(-1), [link, 'noopener,noreferrer']);
+});
+test('security: the scan is not misled by other quoting marks', () => {
+    ['print a = ~~~"~~~ | evaluate http_request("u") | where b == ~~~"~~~', 'T | where a == ~~~ x'].forEach(q => ok(w.bannedIn('kql', q), 'allowed: ' + q));
+    ['index=a | eval x=\'"\' | delete | eval y=\'"\'', 'index=a | eval x=\'|\' | delete'].forEach(q => ok(w.bannedIn('spl', q), 'allowed: ' + q));
+    ok(w.bannedIn('xql', 'dataset = x | alter a = `"` | target type=dataset m | alter b = `"`'), 'xql');
+    eq(w.bannedIn('spl', 'index=a user="o\'brien" | eval x=\'authentication method\''), '');
+});
+test('security: the handoff fixture and the screenshot page act only from disk', () => {
+    ['sender.html', 'shot.html'].forEach(name => ok(readFile(name).includes("location.protocol === 'file:'") || readFile(name).includes("location.protocol !== 'file:'"), name));
 });
 
 // --- Colors ---
@@ -1182,7 +1278,9 @@ const COLOR_STATES = {
     busy: () => { paste('users', 'x y'); w.showToast('Text', 'success'); w.showToast('Text', 'error'); w.showToast('Text', 'warning'); all('.toast').forEach(t => t.classList.add('visible')); },
     edited: () => { $('query-output').value = 'x'; $('query-output').dispatchEvent(new w.Event('input')); },
     settings: () => { importText(envelope(custom('z'), { id: 'custom.bad' }), 'addItems'); },
-    warning: () => DIALOGS['warning-modal']()
+    warning: () => DIALOGS['warning-modal'](),
+    guide: () => DIALOGS['guide-modal'](),
+    'no match': () => { $('recipe-search').value = 'zzzz'; $('recipe-search').dispatchEvent(new w.Event('input', { bubbles: true })); }
 };
 Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is at least 4.5:1 in both themes and six accents (${name})`, async () => {
     await busy();

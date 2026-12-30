@@ -1,7 +1,10 @@
 /* === CSS: Small Screens === */
 /* One column that scrolls: recipes, then the query, then the inputs. */
 @media (max-width: 900px) {
-    main { flex-direction: column; overflow-y: auto; }
+    main { flex-direction: column; overflow-y: auto; scroll-padding-bottom: 52px; }
+    /* Copy stays in reach while the inputs are filled in. */
+    .narrow-only { display: inline-block; min-height: 32px; }
+    .pane-right .pane-footer { position: sticky; bottom: 0; z-index: 4; flex-wrap: wrap; background: var(--bg-panel); }
     .pane-left, .pane-right { width: 100%; border: none; min-height: auto; }
     .pane-left { border-bottom: 1px solid var(--border); }
     .pane-right { border-top: 1px solid var(--border); }
@@ -16,6 +19,16 @@
     .platform-tabs, .query-actions { padding-left: 10px; padding-right: 10px; }
     .query-box, .edit-bar, .warnings { margin-left: 10px; margin-right: 10px; }
     .check-note { padding-left: 10px; padding-right: 10px; }
+}
+
+/* The footer stays one line, so it covers less. The guide says the same. */
+@media (max-width: 360px) { .pane-footer > span:first-child { display: none; } .pane-right .pane-footer { justify-content: space-between; } }
+
+/* Larger targets for fingers. */
+@media (pointer: coarse) {
+    .have-filter button, .chip-btn { min-height: 32px; padding: 0 12px; border-radius: 16px; }
+    .platform-tab { height: 40px; }
+    .icon-btn, .chip-x { width: 36px; height: 36px; }
 }
 
 /* iOS only: it zooms the page in when a field with smaller text gets focus. */

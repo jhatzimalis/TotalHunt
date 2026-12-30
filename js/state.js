@@ -17,6 +17,7 @@ const SPL_NAMES = {
 // How long a handoff waits for the other app.
 const HANDOFF = { timeout: 10000 };
 const START_RECIPE = 'identity.signin.overview'; // shown first
+const SEARCH_RECIPE = 'search.any.keyword'; // offered when a search finds nothing
 const PARAM_TYPES = ['user', 'ip', 'domain', 'url', 'hash', 'email', 'host', 'file', 'process', 'text', 'regex', 'timerange', 'toggle'];
 const AREAS = { search: 'Search everywhere', identity: 'Identity', email: 'Email', endpoint: 'Endpoint', network: 'Network', cloud: 'Cloud', custom: 'Custom' };
 // "I have a ..." filters, by the parameter types a recipe takes.

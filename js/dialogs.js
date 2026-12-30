@@ -41,6 +41,11 @@ function handleGlobalKey(e) {
         else if(e.key === 'Tab') trapTab(e, dialog.id);
         return;
     }
+    if((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        copyQuery();
+        return;
+    }
     if(e.ctrlKey || e.metaKey) return;
     if(e.key === '/' && !e.altKey && !e.target.closest?.('textarea, select, input:not([type="checkbox"])')) {
         e.preventDefault();

@@ -6,7 +6,7 @@ totalhuntData('recipes-network', {
     {
       "id": "network.traffic.by-indicator",
       "title": "Firewall and proxy traffic to an indicator",
-      "keywords": ["firewall", "proxy", "palo alto", "pan", "fortinet", "cef", "commonsecuritylog", "allowed", "denied", "ip", "domain", "network logs"],
+      "keywords": ["firewall", "proxy", "palo alto", "pan", "fortinet", "cef", "commonsecuritylog", "allowed", "denied", "ip", "domain", "network logs", "blocked traffic", "allowed traffic"],
       "attack": ["T1071.001", "T1041"],
       "shows": "Firewall and proxy events that involve the indicators, as source or destination.",
       "lookFor": ["Traffic that was allowed, not only blocked.", "Large SentBytes to the indicator.", "Internal sources you did not expect."],

@@ -11,6 +11,21 @@
     <!-- === Metadata === -->
     <meta name="description" content="TotalHunt is a client-side query generator for SOC, incident response, and threat hunting: pick a question, fill in what you know, and copy a query for your platform.">
 
+    <!-- === Open Graph / Social Sharing === -->
+    <meta property="og:title" content="TotalHunt">
+    <meta property="og:description" content="Pick a question, fill in what you know, and copy a query for your platform. A client-side query generator for SOC and incident response.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://jhatzimalis.github.io/TotalHunt/">
+    <meta property="og:image" content="https://jhatzimalis.github.io/TotalHunt/social.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+
+    <!-- === Twitter Card Data === -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="TotalHunt">
+    <meta name="twitter:description" content="Client-side query generator for SOC, incident response, and threat hunting.">
+    <meta name="twitter:image" content="https://jhatzimalis.github.io/TotalHunt/social.png">
+
     <!-- === Favicon === -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏹</text></svg>">
 
@@ -35,6 +50,7 @@
             </svg>
         </a>
         <div style="width: 1px; height: 18px; background: var(--text-muted); opacity: 0.5;"></div>
+        <button class="icon-btn" onclick="openDialog('guide-modal')" title="Quick guide" aria-label="Quick guide" style="font-weight:700;">?</button>
         <button class="icon-btn" onclick="openSettings()" title="Settings" aria-label="Settings">⚙️</button>
     </div>
 </header>
@@ -45,7 +61,7 @@
     <nav class="pane-left" aria-label="Recipes">
         <div class="pane-header-container"><div class="pane-header-title">Recipes</div></div>
         <div class="search-box">
-            <input class="form-input" type="search" id="recipe-search" placeholder="Search: sign in, login…" aria-label="Search recipes" aria-keyshortcuts="/" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false">
+            <input class="form-input" type="search" id="recipe-search" placeholder="Search: sign in, login…" aria-label="Search recipes" aria-keyshortcuts="/" enterkeyhint="go" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false">
             <div class="have-filter" id="have-filter" role="group" aria-label="I have a">
                 <span aria-hidden="true">I have:</span>
                 <button data-have="">All</button>
@@ -63,7 +79,7 @@
     <!-- === Center Pane: Query === -->
     <div class="pane-center" role="region" aria-labelledby="recipe-title">
         <div class="recipe-head">
-            <h2 id="recipe-title"></h2>
+            <h2 id="recipe-title" tabindex="-1"></h2>
             <span class="tag hidden" id="custom-badge">Custom, not checked</span>
             <p id="recipe-shows"></p>
         </div>
@@ -78,7 +94,7 @@
         </div>
         <ul class="warnings" id="warnings" aria-label="Warnings" role="status"></ul>
         <div class="query-actions">
-            <button class="btn-fancy btn-primary" id="copy-query" onclick="copyQuery()">
+            <button class="btn-fancy btn-primary" id="copy-query" onclick="copyQuery()" title="Copy query (Ctrl+Enter)" aria-keyshortcuts="Control+Enter Meta+Enter">
                 <div aria-hidden="true" class="btn-fancy-icon">📋</div>
                 <div class="btn-fancy-text">Copy query</div>
             </button>
@@ -107,6 +123,7 @@
         <div class="pane-scroll"><div class="inputs" id="inputs"></div></div>
         <div class="pane-footer">
             <span>Inputs stay in this tab.</span>
+            <button class="chip-btn narrow-only" id="copy-query-narrow" onclick="copyQuery()">📋 Copy query</button>
             <label class="flex-gap" title="Show pasted indicators defanged. Queries always hold real values.">
                 <span>Defang</span>
                 <span class="toggle-switch"><input type="checkbox" role="switch" id="in-defang" onchange="setSuite('defang', this.checked)"><span class="toggle-slider"></span></span>
@@ -209,6 +226,48 @@
     </div>
 </div>
 
+<!-- === Guide Modal === -->
+<div class="modal-overlay" id="guide-modal">
+    <div role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" class="modal" style="max-width:560px;">
+        <div class="modal-header">
+            <span id="guide-modal-title">Quick guide</span>
+            <button class="icon-btn" title="Close" aria-label="Close" data-autofocus onclick="closeDialog('guide-modal')">×</button>
+        </div>
+        <div class="modal-body guide">
+            <ol class="guide-steps">
+                <li><b>Pick a question.</b> Search in plain words and press Enter, or choose what you have under <b>I have</b>.</li>
+                <li><b>Choose your platform</b> above the query.</li>
+                <li><b>Fill in what you know.</b> Paste lists as they are, defanged or not. An empty input leaves the query broader.</li>
+                <li><b>Read the notes</b> under the query: what to look for, common false positives, and what the query cannot see.</li>
+                <li><b>Copy</b> the query and run it in your SIEM.</li>
+            </ol>
+            <h3>Example</h3>
+            <p>An alert reports a risky sign-in for jane.doe@contoso.com, and you use Microsoft Sentinel.</p>
+            <ol class="guide-steps">
+                <li>Search <code>sign in</code> and press Enter to open <b>Sign-ins for a user</b>.</li>
+                <li>Paste <code id="guide-value">jane[.]doe[@]contoso[.]com</code> into <b>Users</b>.</li>
+                <li>Turn on <b>Only successful</b> and choose <b>Last 24 hours</b>. The query is now:</li>
+            </ol>
+            <pre class="guide-query" id="guide-query">SigninLogs
+| where TimeGenerated &gt; ago(24h)
+| where UserPrincipalName in~ ("jane.doe@contoso.com")
+| where ResultType == "0"
+| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type
+| order by TimeGenerated desc</pre>
+            <p>Look for a country or address the user does not normally use, then continue with <b>Run next</b> at the end of the notes.</p>
+            <h3>Privacy and limits</h3>
+            <ul>
+                <li>Inputs stay in this tab and are gone when you close it. Your SIEM keeps the queries you run.</li>
+                <li>Custom recipes, favorites, and settings are saved in this browser. Do not put case data in them.</li>
+                <li>Saved files are not encrypted, and clipboard history or sync can keep what you copy.</li>
+                <li>Each query says when it was checked against vendor docs and whether it was run in a tenant. Read it before you rely on it.</li>
+                <li>TotalHunt cannot protect you from a malicious browser extension, a compromised computer, another page on the same web address (or, from disk, another local HTML file), or a compromised GitHub account.</li>
+            </ul>
+            <p class="guide-note">Shortcuts: <kbd>/</kbd> search. <kbd>Enter</kbd> in search opens the first match. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) copies the query. In a list input, <kbd>Enter</kbd> adds and <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. <kbd>Esc</kbd> closes a window.</p>
+        </div>
+    </div>
+</div>
+
 <!-- === Handoff Modal === -->
 <div class="modal-overlay" id="packet-modal" style="z-index:2500;">
     <div role="dialog" aria-modal="true" aria-labelledby="packet-modal-title" aria-describedby="packet-from" class="modal">
@@ -256,6 +315,7 @@
 
 <!-- === Toasts and Announcements === -->
 <div class="toast-container" id="toast-container" role="status" aria-atomic="false"></div>
+<div class="sr-only" id="announce" role="status"></div>
 
 <!-- === Scripts === -->
 <!-- Classic scripts, so the app also runs from disk. The order matters. -->

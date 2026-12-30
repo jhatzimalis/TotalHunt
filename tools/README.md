@@ -45,7 +45,8 @@ One test compares the `SHARED` blocks with `../TotalOSINT/`. It passes without c
 - `theme`: `dark` or `light`. `accent`: an accent color, such as `teal`.
 - `platform`: `sentinel`, `defender`, `cortex`, or `splunk`. `recipe`: a recipe ID.
 - `state=busy`: sample values, a left-out value, and an option on. `state=edited`: the same with a hand-edited query.
-- `state=settings`: the Settings window with one custom recipe. `state=warning`: the Reset Site window. `state=packet`: a received handoff.
+- `state=settings`: the Settings window with one custom recipe. `state=warning`: the Reset Site window. `state=packet`: a received handoff. `state=guide`: the quick guide. `state=nomatch`: a search with no match.
+- `to`: a CSS selector to scroll to.
 - `scroll=1`: scrolls the one-column layout to the end. `focus`: a CSS selector, to show its focus ring.
 
 `baseline/` is git-ignored.

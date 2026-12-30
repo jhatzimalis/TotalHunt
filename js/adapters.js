@@ -157,9 +157,16 @@ function lexQuery(lang, text) {
             else if(text.startsWith('"""', i)) end = close(i + 3, '"""', backslash);
             else if(c === '"') end = close(i + 1, '"', j => text.startsWith('\\"', j) ? 2 : 0);
         } else {
-            if(text.startsWith('```', i)) end = close(i + 3, '```', () => 0);
+            // ~~~ is not on the docs page, but is read as a second multi-line delimiter, so the scan cannot be misled by it.
+            if(text.startsWith('```', i) || text.startsWith('~~~', i)) end = close(i + 3, text.slice(i, i + 3), () => 0);
             else if(c === '@' && (text[i + 1] === '"' || text[i + 1] === "'")) { const q = text[i + 1]; end = close(i + 2, q, j => text.startsWith(q + q, j) ? 2 : 0); }
             else if(c === '"' || c === "'") end = close(i + 1, c, backslash);
+        }
+        // SPL and XQL quote field names with ' or `. A double quote or a pipe between such marks could be read either
+        // way, hiding a command from the scan, so it is refused.
+        if(end === null && lang !== 'kql' && (c === "'" || c === '`')) {
+            const at = text.indexOf(c, i + 1);
+            if(at > 0 && /["|]/.test(text.slice(i + 1, at).split('\n')[0])) return fail("a quote or pipe between ' or ` marks cannot be checked");
         }
         if(end === null) { code += c; i++; continue; }
         if(end < 0) return fail('a string or comment is not closed');

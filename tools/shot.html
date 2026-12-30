@@ -9,7 +9,8 @@
 <!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex|splunk, &recipe=<id>.
      state=busy: sample values, a left-out value, and options on. state=edited: busy with a hand-edited query.
      state=settings: busy, one custom recipe, and the Settings window. state=warning: the Reset Site window.
-     state=packet: a received handoff.
+     state=packet: a received handoff. state=guide: the quick guide. state=nomatch: a search that finds nothing.
+     &to=<CSS selector>: scrolls that element to the top.
      &scroll=1: scrolls the one-column layout to the bottom. &focus=<CSS selector>: shows the focus ring. -->
 <iframe id="app"></iframe>
 <script>
@@ -45,6 +46,9 @@ frame.onload = () => {
     if (state === 'warning') { w.openSettings(); w.confirmResetSite(); }
     if (state === 'packet') w.receivePacket({ app: 'total', v: 1, kind: 'handoff', from: 'totalosint', note: 'From the phishing report', entities: [
         { type: 'ip', sub: 'IPv4', value: '1.1.1.1', verdict: 'Malicious', note: 'Seen in proxy logs' }, { type: 'email', sub: 'Email', value: 'jane@contoso.com' }, { type: 'domain', sub: 'Domain', value: 'evil.com', verdict: 'Suspicious' }] });
+    if (state === 'guide') w.openDialog('guide-modal');
+    if (state === 'nomatch') { const s = w.document.getElementById('recipe-search'); s.value = 'usb stick'; s.dispatchEvent(new w.Event('input', { bubbles: true })); }
+    if (q.get('to')) w.document.querySelector(q.get('to')).scrollIntoView({ block: 'start' });
     if (q.get('scroll')) w.document.querySelector('main').scrollTop = 99999;
     if (q.get('focus')) setTimeout(() => w.document.querySelector(q.get('focus')).focus({ focusVisible: true }), 200);
 };

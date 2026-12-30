@@ -6,7 +6,7 @@ totalhuntData('recipes-search', {
     {
       "id": "search.any.keyword",
       "title": "Where does this appear? (search every table)",
-      "keywords": ["search", "keyword", "entity", "anywhere", "any table", "blast radius", "ioc", "hash", "ip", "command line", "where is"],
+      "keywords": ["search", "keyword", "entity", "anywhere", "any table", "blast radius", "ioc", "hash", "ip", "command line", "where is", "where else", "everything"],
       "attack": [],
       "shows": "Searches many tables at once and counts the matches in each, so you know where to look next. With nothing filled in it shows which tables hold data.",
       "lookFor": ["Tables you did not expect to hold the value.", "The earliest match across all tables."],

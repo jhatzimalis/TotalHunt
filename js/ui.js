@@ -63,6 +63,8 @@ const byId = id => document.getElementById(id);
 const PRIVATE_FIELD = { spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', 'data-gramm': 'false' };
 
 const current = () => app.recipes.get(app.recipeId);
+// For screen readers: changes that are only visible otherwise. The region stays on the page, so it is read out.
+const announce = text => { byId('announce').textContent = text; };
 // The platforms My environment shows. The one in use stays listed, so a link to a hidden platform still works.
 const shownPlatforms = () => Object.keys(PLATFORMS).filter(id => !app.environment.platforms || app.environment.platforms.includes(id) || id === app.settings.platform);
 function platformOf(recipe) {
@@ -92,7 +94,7 @@ function renderRecipeList() {
         const item = r => {
             const fav = app.favorites.includes(r.id), custom = app.recipes.get(r.id).custom;
             return h('li', { class: `recipe-item${r.id === app.recipeId ? ' active' : ''}` },
-                h('button', { class: 'recipe-open', 'data-key': `open:${r.id}`, 'aria-current': r.id === app.recipeId ? 'true' : false, onclick: () => openRecipe(r.id) },
+                h('button', { class: 'recipe-open', 'data-key': `open:${r.id}`, 'aria-current': r.id === app.recipeId ? 'true' : false, onclick: () => pickRecipe(r.id) },
                     h('span', {}, r.title), custom && h('span', { class: 'tag' }, 'Custom')),
                 h('button', { class: `icon-btn fav${fav ? ' on' : ''}`, 'data-key': `fav:${r.id}`, 'aria-pressed': String(fav), 'aria-label': `Favorite: ${r.title}`, title: 'Favorite', onclick: () => toggleFavorite(r.id) }, fav ? '★' : '☆'));
         };
@@ -106,7 +108,8 @@ function renderRecipeList() {
         // A search shows one ranked list.
         const shown = app.filter.text ? (found.length ? [['Matches', found]] : []) : groups;
         list.replaceChildren(...(shown.length ? shown.map(([label, items]) => h('section', {}, h('h3', {}, label), h('ul', {}, ...items.map(item))))
-            : [h('p', { class: 'empty-hint' }, 'No recipe matches. Try other words, or choose All.')]));
+            : [h('p', { class: 'empty-hint' }, 'No recipe matches. Try other words, or choose All.'),
+                app.recipes.has(SEARCH_RECIPE) && h('button', { class: 'chip-btn empty-action', onclick: () => pickRecipe(SEARCH_RECIPE) }, 'Search every table instead')].filter(Boolean)));
     });
     document.querySelectorAll('#have-filter button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.have === app.filter.have)));
 }
@@ -130,6 +133,17 @@ function openRecipe(id, carry = false) {
     if(id !== app.recipeId) clearHandoffNote();
     app.recipeId = id;
     renderRecipeList(); renderRecipe();
+}
+
+// In one column the query is below the list, so it is brought into view and takes the focus. next: from "Run next",
+// whose link is gone after the redraw.
+function pickRecipe(id, next = false) {
+    openRecipe(id, next);
+    const narrow = window.matchMedia('(max-width: 900px)').matches;
+    document.querySelector('.pane-center').scrollTop = 0;
+    if(!narrow && !next) return;
+    byId('recipe-title').focus({ preventScroll: true });
+    if(narrow) byId('recipe-title').scrollIntoView({ block: 'start' });
 }
 
 // === JS: Recipe Page ===
@@ -251,6 +265,8 @@ function addTyped(field, paramId) {
     field.value = '';
     addValues(paramId, text);
     renderInputs(); renderOutput(true);
+    const left = (rejectedOf(app.recipeId)[paramId] || []).length;
+    announce(`${(valuesOf(app.recipeId)[paramId] || []).length} in the list${left ? `, ${left} left out` : ''}.`);
 }
 // Leaving a field adds what was typed. A redraw while the mouse button is down would move or replace the control
 // being clicked, and lose the click, so it waits for the button to come up.
@@ -379,6 +395,11 @@ async function copyQuery() {
 }
 
 // --- About the recipe ---
+// An address with a query or login part may carry a secret to the other site, so it asks first.
+function openLink(url) {
+    if(!mayHoldSecret(url)) return openExternal(url);
+    showWarningModal(`This address has a query or login part, which is sent to that site. Open it?\n\n${showCodes(url)}`, () => openExternal(url));
+}
 const docName = u => u.split(/[?#]/)[0].split('/').filter(Boolean).pop().replace(/\.md$/, '');
 function renderAbout() {
     const { recipe } = current(), platform = platformOf(recipe), v = recipe.variants[platform];
@@ -389,10 +410,11 @@ function renderAbout() {
         section('Common false positives', recipe.falsePositives),
         section(`Limits on ${PLATFORMS[platform].short}`, v.limits),
         section('No query for', Object.entries(recipe.gaps || {}).map(([id, why]) => `${PLATFORMS[id].short}: ${why}`)),
-        v.docs.length > 0 && h('section', {}, h('h3', {}, 'Vendor docs'), h('ul', {}, ...v.docs.map(u =>
-            h('li', {}, h('button', { class: 'link-btn', onclick: () => openExternal(u) }, docName(u)))))),
+        // A custom recipe's links are someone's own, so the whole address is shown, not a name that could mislead.
+        v.docs.length > 0 && h('section', {}, h('h3', {}, current().custom ? 'Links in this recipe' : 'Vendor docs'), h('ul', {}, ...v.docs.map(u =>
+            h('li', {}, h('button', { class: 'link-btn', onclick: () => openLink(u) }, current().custom ? showCodes(u) : docName(u)))))),
         (next.length > 0 || later.length > 0) && h('section', {}, h('h3', {}, 'Run next'), h('ul', {},
-            ...next.map(id => h('li', {}, h('button', { class: 'link-btn', onclick: () => openRecipe(id, true) }, app.recipes.get(id).recipe.title))),
+            ...next.map(id => h('li', {}, h('button', { class: 'link-btn', onclick: () => pickRecipe(id, true) }, app.recipes.get(id).recipe.title))),
             ...later.map(id => h('li', { class: 'text-muted' }, `${id} (not available yet)`)))),
         recipe.attack.length > 0 && h('p', { class: 'text-muted' }, `MITRE ATT&CK: ${recipe.attack.join(', ')}`)
     ].filter(Boolean));

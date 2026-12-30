@@ -19,7 +19,9 @@ totalhuntData('recipes-identity', {
         "azure ad",
         "authentication",
         "where",
-        "location"
+        "location",
+        "user activity",
+        "investigate user"
       ],
       "attack": ["T1078.004"],
       "shows": "A user's sign-ins: when, from where, to which application, and the result. Works with nothing filled in; each value narrows it.",
@@ -249,7 +251,7 @@ totalhuntData('recipes-identity', {
     {
       "id": "identity.signin.failures",
       "title": "Failed sign-ins (spray, brute force)",
-      "keywords": ["password spray", "brute force", "failed login", "lockout", "credential stuffing", "sign in failure"],
+      "keywords": ["password spray", "brute force", "failed login", "lockout", "credential stuffing", "sign in failure", "account locked", "wrong password"],
       "attack": ["T1110.001", "T1110.003", "T1110.004"],
       "shows": "Failed sign-ins grouped by IP address and user, with the successes beside them.",
       "lookFor": [
@@ -520,7 +522,7 @@ totalhuntData('recipes-identity', {
     {
       "id": "identity.account.changes",
       "title": "MFA, password, and role changes",
-      "keywords": ["mfa", "authentication method", "security info", "password reset", "role", "privilege", "admin", "persistence", "audit"],
+      "keywords": ["mfa", "authentication method", "security info", "password reset", "role", "privilege", "admin", "persistence", "audit", "new mfa method", "admin role added", "user investigation"],
       "attack": ["T1098", "T1098.003", "T1098.005", "T1556.006"],
       "shows": "Changes to how accounts sign in and what they can do: MFA methods, passwords, and directory roles.",
       "lookFor": [
