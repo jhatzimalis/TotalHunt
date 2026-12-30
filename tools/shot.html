@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TotalHunt screenshot wrapper</title>
+<style>html, body { margin: 0; background: #888; overflow: hidden; } iframe { display: block; border: 0; }</style>
+</head>
+<body>
+<!-- ?w=390&theme=dark|light, plus &h=900 (app height), &accent=teal, &platform=sentinel|defender|cortex.
+     state=busy: sample values, a left-out value, and options on. state=edited: busy with a hand-edited query.
+     state=settings: busy, one custom recipe, and the Settings window. state=warning: the Reset Site window.
+     &scroll=1: scrolls the one-column layout to the bottom. &focus=<CSS selector>: shows the focus ring. -->
+<iframe id="app"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const frame = document.getElementById('app');
+frame.style.width = (parseInt(q.get('w'), 10) || 1280) + 'px';
+frame.style.height = (parseInt(q.get('h'), 10) || 900) + 'px';
+frame.onload = () => {
+    const w = frame.contentWindow;
+    // No caret blink, transitions, or fading marks, so repeated shots are identical.
+    const style = w.document.createElement('style');
+    style.textContent = '* { caret-color: transparent !important; transition: none !important; animation: none !important; }';
+    w.document.head.appendChild(style);
+    const run = code => { const s = w.document.createElement('script'); s.textContent = code; w.document.head.appendChild(s); };
+    w.setSuite('theme', q.get('theme') === 'light' ? 'light' : 'dark');
+    w.setSuite('accent', q.get('accent') || 'blue');
+    w.setSuite('defang', true);
+    run(`setPlatform(${JSON.stringify(q.get('platform') || 'sentinel')});`);
+    const state = q.get('state');
+    if (['busy', 'edited', 'settings'].includes(state)) run(`
+        addValues('users', '"jane.doe@contoso.com" or "john[@]contoso[.]com"');
+        addValues('ips', '"1[.]1[.]1[.]1", "8[.]8[.]8[.]8" or "evil[.]com"');
+        renderInputs(); renderOutput(false);
+        setValue('okOnly', true); renderInputs();
+    `);
+    if (state === 'edited') {
+        const out = w.document.getElementById('query-output');
+        out.value += '\n| limit 100'; w.editQuery(out.value);
+        run(`setValue('time', '24h'); renderInputs();`);
+    }
+    if (state === 'settings') { run(`applyImport({ customRecipes: [JSON.parse(copyAsCustomText(current().recipe)).customRecipes[0]] }, true); openSettings();`); }
+    if (state === 'warning') { w.openSettings(); w.confirmResetSite(); }
+    if (q.get('scroll')) w.document.querySelector('main').scrollTop = 99999;
+    if (q.get('focus')) setTimeout(() => w.document.querySelector(q.get('focus')).focus({ focusVisible: true }), 200);
+};
+// On a real origin this would change the visitor's saved settings.
+if (location.protocol === 'file:') frame.src = '../index.html';
+</script>
+</body>
+</html>

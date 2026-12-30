@@ -1,0 +1,47 @@
+// === JS: Initialization ===
+function init() {
+    loadState();
+    applySuite();
+    setupListeners();
+    renderAll();
+}
+
+// In one column the explanations follow the inputs. The element moves, so the Tab order matches what is on screen.
+function placeAbout(narrow) {
+    const about = byId('about');
+    if(narrow) document.querySelector('main').append(about);
+    else document.querySelector('.pane-center').append(about);
+}
+
+function setupListeners() {
+    const narrow = window.matchMedia('(max-width: 900px)');
+    narrow.addEventListener('change', e => placeAbout(e.matches));
+    placeAbout(narrow.matches);
+    document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+    ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { pointerDown = false; }, true));
+    byId('recipe-search').addEventListener('input', e => { app.filter.text = e.target.value.trim(); renderRecipeList(); });
+    byId('have-filter').addEventListener('click', e => {
+        const btn = e.target.closest('button');
+        if(btn) { app.filter.have = btn.dataset.have; renderRecipeList(); }
+    });
+    byId('query-output').addEventListener('input', e => editQuery(e.target.value));
+    byId('query-output').addEventListener('scroll', syncScroll);
+    document.addEventListener('keydown', handleGlobalKey);
+    // A shared setting changed in another tab or app.
+    window.addEventListener('storage', e => {
+        if(e.key !== SUITE_KEY && e.key !== null) return;
+        app.suite = readSuite();
+        applySuite();
+    });
+
+    let down = null;
+    document.querySelectorAll('.modal-overlay').forEach(m => {
+        m.addEventListener('mousedown', e => { down = e.target; });
+        m.addEventListener('mouseup', e => {
+            if(e.target === m && down === m) closeDialog(m.id);
+            down = null;
+        });
+    });
+}
+window.app = app;
+document.addEventListener('DOMContentLoaded', init);

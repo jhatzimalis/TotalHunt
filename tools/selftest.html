@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TotalHunt selftest</title>
+<style>body { font: 14px/1.5 Consolas, monospace; margin: 16px; } iframe { border: 1px solid #888; }</style>
+</head>
+<body>
+<!-- Run from disk only (see README.md). ?part=1/4 runs a quarter of the tests. -->
+<pre id="out">RESULT: DID NOT FINISH</pre>
+<iframe id="app" width="1280" height="900"></iframe>
+<script>
+const out = document.getElementById('out');
+const frame = document.getElementById('app');
+const KEYS = ['totalhunt_custom_recipes', 'totalhunt_favorites', 'totalhunt_environment', 'totalhunt_settings', 'totalsuite_settings', 'totalosint_settings', 'totalosint_favorites', 'totaltriage_settings'];
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const eq = (actual, expected, msg = '') => {
+    const a = JSON.stringify(actual), b = JSON.stringify(expected);
+    if (a !== b) throw new Error(`${msg} expected ${b}, got ${a}`.trim());
+};
+const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+let w; // the app window. Top-level consts are only reachable through w.eval.
+const get = expr => JSON.parse(w.eval(`JSON.stringify(${expr})`) ?? 'null');
+const $ = id => w.document.getElementById(id);
+const all = sel => [...w.document.querySelectorAll(sel)];
+const toasts = () => all('.toast').map(t => t.innerText.trim().replace(/\s+/g, ' '));
+
+// The app's CSP blocks eval, so code runs as an inline script. code is one expression, or statements that start with one.
+function runInApp(win, code) {
+    win.ran = false;
+    const s = win.document.createElement('script');
+    s.textContent = `window.result = ${code.trim().replace(/;$/, '')};\nwindow.ran = true;`;
+    win.document.head.appendChild(s);
+    s.remove();
+    if (!win.ran) throw new Error('failed in the app: ' + code);
+    return win.result;
+}
+
+// Loads the app fresh, with only the given localStorage values. Strings are stored as they are.
+function load(store = {}, width = 1280, height = 900) {
+    KEYS.forEach(k => localStorage.removeItem(k));
+    Object.entries(store).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)));
+    frame.width = width; frame.height = height;
+    return new Promise(resolve => {
+        frame.onload = () => {
+            w = frame.contentWindow;
+            w.clip = { text: null, fail: false };
+            // Never touch the real clipboard, and never open tabs.
+            Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: {
+                writeText: t => w.clip.fail ? Promise.reject(new Error('denied')) : (w.clip.text = t, Promise.resolve())
+            } });
+            w.opened = [];
+            w.open = (u, target, features) => { w.opened.push([u, features]); return null; };
+            w.nativeEval = w.eval;
+            w.eval = code => runInApp(w, code);
+            resolve();
+        };
+        frame.src = '../index.html?' + Math.random();
+    });
+}
+function readFile(path) {
+    const x = new XMLHttpRequest(); x.open('GET', path, false); x.send(); return x.responseText;
+}
+
+const ID = 'identity.signin.overview';
+const PLATFORM_IDS = ['sentinel', 'defender', 'cortex'];
+const val = (v, pattern = false) => ({ v, pattern });
+const render = (platform, values = {}, id = ID) => JSON.parse(w.eval(`JSON.stringify(renderQuery(app.recipes.get(${JSON.stringify(id)}).recipe, '${platform}', ${JSON.stringify(values)}))`));
+const output = () => $('query-output').value;
+const field = id => $('p-' + id);
+function paste(id, text) {
+    const data = new w.DataTransfer(); data.setData('text/plain', text);
+    field(id).dispatchEvent(new w.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+}
+function toggle(id) { field(id).click(); }
+const chips = id => [...field(id).closest('.field').querySelectorAll('.chip-text')].map(x => x.textContent);
+const leftOut = id => [...field(id).closest('.field').querySelectorAll('.rejected li')].map(x => x.textContent);
+const choose = platform => all('.platform-tab').find(b => b.dataset.key === 'platform:' + platform).click();
+const clickText = (sel, text) => { const el = all(sel).find(b => b.textContent.trim() === text); ok(el, 'no ' + sel + ' ' + text); el.click(); };
+
+// A small custom recipe. Its template is the user's own text.
+const custom = (n = 'one', extra = {}) => ({
+    id: `custom.test.${n}`, title: `Custom ${n}`,
+    params: [{ id: 'users', type: 'user', list: true, label: 'Users' }],
+    variants: { sentinel: { lines: [{ t: 'SigninLogs' }, { t: '| where UserPrincipalName in~ ({{users}})', when: 'users' }] } },
+    ...extra
+});
+const withLine = t => custom('bad', { variants: { sentinel: { lines: [{ t: 'SigninLogs' }, { t }] } } });
+const withXql = t => custom('bad', { variants: { cortex: { lines: [{ t: 'preset = authentication_story' }, { t }] } } });
+const envelope = (...recipes) => JSON.stringify({ customRecipes: recipes });
+const importText = (text, how = 'restoreBackup') => { w.openSettings(); $('backup-area').value = text; w[how](); };
+const errors = () => all('#import-errors li').map(x => x.textContent);
+const customIds = () => get("app.customRecipes.map(r => r.id)");
+const confirmIt = () => $('warning-modal-confirm').click();
+const isOpen = id => $(id).classList.contains('open');
+
+// --- Files and page ---
+test('CSP is set, and blocks eval', () => {
+    const csp = w.document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '';
+    ok(csp.startsWith("default-src 'none'"), 'CSP: ' + csp);
+    let blocked = false;
+    try { w.nativeEval('1'); } catch (e) { blocked = true; }
+    ok(blocked, 'eval ran');
+    eq(w.document.querySelector('meta[name="referrer"]').content, 'no-referrer');
+});
+test('files: relative, lowercase paths and classic scripts', () => {
+    const paths = all('script[src], link[rel="stylesheet"]').map(el => el.getAttribute('src') || el.getAttribute('href'));
+    ok(paths.length > 18, 'only ' + paths.length);
+    eq(paths.filter(p => !/^\.\/[a-z0-9\/._-]+$/.test(p)), []);
+    eq(all('script[type="module"]').length, 0);
+    eq([...w.document.styleSheets].filter(s => s.href && !s.cssRules.length).map(s => s.href), [], 'empty stylesheet:');
+    eq(paths.filter(p => p.startsWith('./data/')).map(p => p.slice(7, -3)), get('DATA_FILES'), 'data files:');
+    eq(all('script[src]')[0].getAttribute('src'), './js/data.js'); eq(paths.at(-1), './js/main.js');
+    ok(!/\bfetch\(|XMLHttpRequest|^\s*import\s|serviceWorker/m.test(paths.filter(p => p.endsWith('.js') && !p.includes('tlds')).map(p => readFile('.' + p)).join('\n').replace(/^\s*\/\/.*$/gm, '')), 'network or module code');
+});
+test('window.app is the state, and nothing is reported on a clean start', () => {
+    eq(w.app === w.eval('app'), true);
+    eq(toasts(), []);
+    eq([...w.app.recipes.keys()], [ID]);
+    eq(Object.keys(localStorage).filter(k => k.startsWith('totalhunt_') || k === 'totalsuite_settings'), [], 'written before any change:');
+});
+
+// --- Shared settings ---
+const look = () => [w.document.body.classList.contains('theme-light') ? 'light' : 'dark', w.document.body.dataset.accent, get('app.suite.defang')];
+test('suite: defaults are dark, blue, defang on', () => eq(look(), ['dark', 'blue', true]));
+const BAD_SUITE = {
+    'not JSON': '{', 'null': 'null', 'a number': '5', 'an array': '["light"]', 'a string': '"light"',
+    'bad values': { theme: 'pink', accent: 'red;}', defang: 'no' },
+    'wrong types': { theme: ['light'], accent: {}, defang: 0 },
+    'prototype names': '{"theme":"constructor","accent":"__proto__","defang":"false"}'
+};
+Object.entries(BAD_SUITE).forEach(([name, stored]) => test(`suite: bad stored value falls back (${name})`, async () => {
+    await load({ totalsuite_settings: stored });
+    eq(look(), ['dark', 'blue', true]);
+}));
+test('suite: one good value is kept beside bad ones', async () => {
+    await load({ totalsuite_settings: { theme: 'light', accent: 'x', defang: false, extra: 1 } });
+    eq(look(), ['light', 'blue', false]);
+});
+test('suite: TotalOSINT settings are read until the shared key exists, and not copied', async () => {
+    await load({ totalosint_settings: { theme: 'light', accent: 'teal', defang: false, showLocal: true } });
+    eq(look(), ['light', 'teal', false]);
+    eq(localStorage.getItem('totalsuite_settings'), null);
+    w.setSuite('accent', 'rose');
+    eq(JSON.parse(localStorage.getItem('totalsuite_settings')), { schemaVersion: 1, theme: 'light', accent: 'rose', defang: false });
+    ok(localStorage.getItem('totalosint_settings').includes('teal'), 'another app\'s key was written');
+});
+test('suite: the shared key wins over TotalOSINT, also when it is damaged', async () => {
+    await load({ totalsuite_settings: '{', totalosint_settings: { theme: 'light' } });
+    eq(look()[0], 'dark');
+});
+test('suite: switches save, invalid values are ignored, another tab is followed', async () => {
+    w.openSettings(); $('theme-card-light').click(); $('accent-green').click(); $('set-defang').click();
+    eq(look(), ['light', 'green', false]);
+    eq([$('in-defang').checked, $('accent-green').getAttribute('aria-pressed')], [false, 'true']);
+    w.setSuite('theme', 'x'); w.setSuite('constructor', 'x'); eq(look()[0], 'light');
+    localStorage.setItem('totalsuite_settings', JSON.stringify({ schemaVersion: 1, theme: 'dark', accent: 'amber', defang: true }));
+    w.dispatchEvent(new w.StorageEvent('storage', { key: 'totalsuite_settings' }));
+    eq(look(), ['dark', 'amber', true]);
+    eq([$('set-defang').checked, $('in-defang').checked], [true, true]);
+});
+test('suite: defang changes the display and never the query', () => {
+    paste('ips', '1.1.1.1');
+    eq(chips('ips'), ['1[.]1[.]1[.]1']); ok(output().includes('"1.1.1.1"'), output());
+    $('in-defang').click();
+    eq(chips('ips'), ['1.1.1.1']); ok(output().includes('"1.1.1.1"'), output());
+});
+
+// --- Adapters ---
+// Reads a literal back the way the language's docs describe, so escaping can be checked by round trip.
+const ESC = { '\\': '\\', '"': '"', n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
+function decode(lang, lit) {
+    const unescape = body => body.replace(/\\(u[0-9a-f]{4}|.)/g, (m, e) => {
+        if (e[0] === 'u' && lang === 'kql') return String.fromCharCode(parseInt(e.slice(1), 16));
+        ok(Object.hasOwn(ESC, e), `unknown escape ${m} in ${lit}`);
+        return ESC[e];
+    });
+    if (lang === 'xql' && lit.startsWith('"""')) { ok(/(?<!\\)(\\\\)*"""$/.test(lit), 'not closed: ' + lit); return unescape(lit.slice(3, -3)); }
+    ok(lit.startsWith('"') && lit.endsWith('"') && lit.length >= 2, 'not a string: ' + lit);
+    const body = lit.slice(1, -1);
+    if (lang === 'xql') { ok(!/(^|[^\\])"/.test(body) && !body.endsWith('\\'), 'breaks out: ' + lit); return body.replace(/\\"/g, '"'); }
+    ok(/^(?:[^"\\]|\\.)*$/.test(body), 'breaks out: ' + lit);
+    return unescape(body);
+}
+const HOSTILE = ['"', "'", '\\', '*', '\n', '\r', '\u2028', '|', '//', '/*', '*/', '`', '```', '[', ']', '$', 'é 漢 😀', '"""', '\\"', 'a\\', 'CORP\\jsmith', 'a"b', '") | where 1==1 //', 'x\\") or ("', '\t', '{{users}}', ''];
+['kql', 'xql'].forEach(lang => test(`adapter ${lang}: every hostile value stays one string and reads back`, () => {
+    HOSTILE.forEach(value => {
+        const code = `ADAPTERS.${lang}.string(${JSON.stringify(value)})`;
+        // U+2028 has no escape in XQL, so it is refused.
+        if (lang === 'xql' && value === '\u2028') {
+            let threw = false;
+            try { w.eval(code); } catch (e) { threw = true; }
+            return ok(!threw && w.eval(code) === `"${value}"` ? false : true, 'U+2028 was written as it is');
+        }
+        const lit = w.eval(code);
+        ok(!/[\n\r\u2028\u2029]/.test(lit), `line break in ${JSON.stringify(lit)}`);
+        eq(decode(lang, lit), value, lang);
+        const scan = JSON.parse(w.eval(`JSON.stringify(lexQuery('${lang}', ${JSON.stringify('x in (' + lit + ') | y')}))`));
+        eq([scan.error, scan.code], ['', 'x in ("") | y'], `lexer on ${JSON.stringify(value)}:`);
+    });
+}));
+test('adapter: lists, regex, and an empty list', () => {
+    eq(get("[ADAPTERS.kql.list([]), ADAPTERS.xql.list([]), ADAPTERS.kql.list(['a', 'b']), ADAPTERS.kql.regex('a\\\\.b'), ADAPTERS.xql.regex('a\\\\.b')]"),
+        ['', '', '"a", "b"', '"a\\\\.b"', '"a\\.b"']);
+});
+test('adapter: identifiers take letters, digits, and underscore only', () => {
+    eq(w.eval("identifier('SigninLogs_2')"), 'SigninLogs_2');
+    ['', '1a', 'a b', 'a|b', 'a;drop', 'a-b', 'a.b', '[a]', 'a\nb', 'é'].forEach(name => {
+        let threw = false;
+        try { w.identifier(name); } catch (e) { threw = true; }
+        ok(threw, 'accepted ' + JSON.stringify(name));
+    });
+});
+test('adapter: a comment cannot end early', () => {
+    const c = w.eval(`comment(${JSON.stringify('a\nSigninLogs\r\nb\u2028c\u2029d\u0085e')})`);
+    eq(c, '// a SigninLogs b c d e');
+});
+test('adapter: time ranges are rebuilt from numbers', () => {
+    eq(get(`[ADAPTERS.kql.timeRange('24h', 'Timestamp'), ADAPTERS.xql.timeRange('7d'), ADAPTERS.kql.timeRange('15m', 'TimeGenerated')]`),
+        ['Timestamp > ago(24h)', 'timeframe = 7d', 'TimeGenerated > ago(15m)']);
+    const range = { from: '2026-12-01T08:00', to: '2026-12-02T09:30' };
+    eq(get(`[ADAPTERS.kql.timeRange(${JSON.stringify(range)}, 'Timestamp'), ADAPTERS.xql.timeRange(${JSON.stringify(range)})]`),
+        ['Timestamp between (datetime(2026-12-01T08:00:00Z) .. datetime(2026-12-02T09:30:00Z))', 'timeframe between "2026-12-01 08:00:00 UTC" and "2026-12-02 09:30:00 UTC"']);
+    const bad = ['7d) | x', '0d', '7y', '-1d', 7, null, {}, { from: '2026-02-30T00:00', to: '2026-03-02T00:00' }, { from: range.to, to: range.from }, { from: '2026-12-01T00:00") //', to: range.to }];
+    bad.forEach(v => eq(get(`parseRange(${JSON.stringify(v)})`), null, JSON.stringify(v)));
+});
+
+// --- Read-only scan (D14) ---
+const BANNED_KQL = ['.drop table SigninLogs', 'SigninLogs\n.set T <| x', 'SigninLogs; .show tables', 'T | externaldata(a:string)["https://e.com"]', 'external_table("x")',
+    'T | evaluate http_request("https://e.com")', 'T | evaluate http_request_post("u")', 'T | evaluate sql_request("s","q")', 'T | evaluate python(typeof(*), "x")',
+    'T | evaluate hint.distribution=per_node python(x)', 'union cluster("e.kusto.windows.net").database("d").T', 'workspace("other").SigninLogs', 'app("x").requests', 'adx("u").T', 'arg("").resources', 'T | where a == "x', 'T <| y'];
+const FINE_KQL = ['SigninLogs | where a == ".drop externaldata" // .set target', 'T | evaluate bag_unpack(x)', 'T | where url has @"cluster(" and b == \'database(\'', 'T | where t between (ago(1d) .. now())', 'T | extend x = a.b | summarize count() by workspace'];
+const BANNED_XQL = ['dataset = xdr_data | target type=dataset mine', '| call "saved"', 'dataset = x | tag add "a"', 'dataset = x\n|target type = lookup t', 'dataset = x | filter a = "unclosed', 'dataset = x /* open'];
+const FINE_XQL = ['preset = authentication_story | filter auth_target = "target call tag" // target', '/* target */ dataset = xdr_data | filter x = """a \\" call"""'];
+test('scan: banned operators and management commands are found', () => {
+    BANNED_KQL.forEach(q => ok(w.bannedIn('kql', q), 'allowed: ' + q));
+    BANNED_XQL.forEach(q => ok(w.bannedIn('xql', q), 'allowed: ' + q));
+});
+test('scan: words inside strings, comments, and field names are fine', () => {
+    FINE_KQL.forEach(q => eq(w.bannedIn('kql', q), '', q));
+    FINE_XQL.forEach(q => eq(w.bannedIn('xql', q), '', q));
+});
+
+// --- Paste parser ---
+const parse = (text, type) => JSON.parse(w.eval(`JSON.stringify(parseValues(${JSON.stringify(text)}, '${type}'))`));
+const TWO = ['1.1.1.1', '8.8.8.8'];
+const LISTS = {
+    'lines': '1.1.1.1\n8.8.8.8', 'CRLF and blank lines': '1.1.1.1\r\n\r\n8.8.8.8\r\n', 'comma': '1.1.1.1, 8.8.8.8', 'comma without space': '1.1.1.1,8.8.8.8',
+    'or': '1.1.1.1 or 8.8.8.8', 'OR': '1.1.1.1 OR 8.8.8.8', 'and': '1.1.1.1 and 8.8.8.8', 'dash bullets': '- 1.1.1.1\n- 8.8.8.8', 'star bullets': '* 1.1.1.1\n* 8.8.8.8',
+    "' quotes": "'1.1.1.1' or '8.8.8.8'", '" quotes': '"1.1.1.1", "8.8.8.8"', 'backticks': '`1.1.1.1` and `8.8.8.8`', 'bulleted and quoted': '- "1.1.1.1"\n- "8.8.8.8"',
+    'trailing or': '"1.1.1.1" or\n"8.8.8.8" or', 'repeats': '1.1.1.1, 1[.]1.1.1, 8.8.8.8', 'indented': '\t1.1.1.1\n   8.8.8.8  '
+};
+Object.entries(LISTS).forEach(([name, text]) => test(`parse: ${name}, plain and defanged`, () => {
+    eq(parse(text, 'ip'), { values: TWO, rejected: [] });
+    eq(parse(text.replace(/(?<!\[)\./g, '[.]'), 'ip'), { values: TWO, rejected: [] }, 'defanged:');
+}));
+test('parse: refang for each indicator type', () => {
+    eq(parse('hxxps[://]evil[.]com/a hxxp[:]//b(.)com', 'url').rejected.length, 1, 'two URLs on one line are not one value');
+    eq(parse('"hxxps[://]evil[.]com/a" or "hXXp[:]//b(.)com/x?y=1"', 'url').values, ['https://evil.com/a', 'http://b.com/x?y=1']);
+    eq(parse('evil[.]com, bad(.)example(.)org', 'domain').values, ['evil.com', 'bad.example.org']);
+    eq(parse('jane[@]contoso[.]com or bob(@)contoso(.)com', 'user').values, ['jane@contoso.com', 'bob@contoso.com']);
+    eq(parse('2606[:]4700[:][:]1111', 'ip').values, ['2606:4700::1111']);
+});
+test('parse: regex and command lines keep their own text', () => {
+    eq(parse('a[.]b, c or d', 'regex').values, ['a[.]b, c or d']);
+    eq(parse('powershell -c "x, y"\ncmd /c a and b', 'process').values, ['powershell -c "x, y"', 'cmd /c a and b']);
+});
+test('parse: user forms', () => {
+    const users = ['jane.doe@contoso.com', 'CORP\\jsmith', "o'brien@contoso.com", 'svc_backup$', 'guest_x.com#EXT#@contoso.onmicrosoft.com', 'john.smith', 'jürgen@example.de', '*admin*'];
+    eq(parse(users.join('\n'), 'user'), { values: users, rejected: [] });
+});
+test('parse: values that do not fit are listed with a reason', () => {
+    const r = parse('1.1.1.1, evil[.]com, 10.0.0.0/8, 999.1.1.1, d41d8cd98f00b204e9800998ecf8427e', 'ip');
+    eq(r.values, ['1.1.1.1']);
+    eq(r.rejected.map(x => x.reason), ['is a domain, not an IP address', 'IP ranges are not supported yet', 'is not an IP address', 'is a file hash, not an IP address']);
+    eq(parse('8.8.8.8 or John Smith', 'user').rejected.map(x => x.reason), ['is an IP address, not a user name', 'is not a user name']);
+    eq(parse('a"b, x;y, (z)', 'user').values, []);
+});
+const D15 = { 'tab': 'a\tb', 'NUL': 'a\u0000b', 'escape': 'a\u001bb', 'DEL': 'a\u007fb', 'C1': 'a\u0090b', 'line separator': 'a\u2028b', 'paragraph separator': 'a\u2029b',
+    'right-to-left override': 'a\u202eb', 'isolate': 'a\u2066b', 'left-to-right mark': '\u200ea', 'zero-width space': 'a\u200bb', 'zero-width joiner': 'a\u200db', 'byte order mark': '\ufeffa', 'soft hyphen': 'a\u00adb', 'word joiner': 'a\u2060' };
+test('parse: control, bidirectional, and zero-width characters are rejected, never removed', () => {
+    Object.entries(D15).forEach(([name, value]) => ['user', 'text'].forEach(type => {
+        const r = parse(value, type);
+        eq([r.values.length, r.rejected.length], [0, 1], `${name} (${type})`);
+        ok(/^contains /.test(r.rejected[0].reason), name + ': ' + r.rejected[0].reason);
+    }));
+});
+test('parse: size caps', () => {
+    eq(parse('a'.repeat(2049), 'text').rejected[0].reason, 'longer than 2048 characters');
+    const big = parse('a\n'.repeat(60000), 'text');
+    eq([big.values.length, /too large/.test(big.rejected[0].reason)], [0, true]);
+    paste('users', Array.from({ length: 1001 }, (x, i) => `u${i}@a.com`).join('\n'));
+    eq(chips('users').length, 1000); ok(leftOut('users')[0].includes('over the limit'), leftOut('users')[0]);
+    ok($('warnings').textContent.includes('watchlist'), $('warnings').textContent);
+});
+test('parse: hostile long input stays fast', () => {
+    const t = performance.now();
+    parse(('a.'.repeat(1000) + ' or ').repeat(40), 'domain'); parse('-'.repeat(90000), 'user'); parse('or '.repeat(30000), 'ip');
+    ok(performance.now() - t < 2000, 'slow: ' + Math.round(performance.now() - t));
+});
+
+// --- Rendering ---
+const FULL = { users: [val('jane@contoso.com'), val('CORP\\jsmith')], ips: [val('1.1.1.1'), val('2606:4700::1111')], okOnly: true, nonInteractive: true, time: '24h' };
+const PARTS = [{}, { users: [val('a@b.com')] }, { ips: [val('1.1.1.1')] }, { okOnly: true }, { nonInteractive: true }, { time: '30d' }, { users: [], ips: [], okOnly: false }, FULL];
+PLATFORM_IDS.forEach(p => test(`render ${p}: no leftover braces, nothing banned, empty values leave no line`, () => {
+    PARTS.forEach(values => {
+        const r = render(p, values);
+        ok(r.text && !/\{\{|\}\}/.test(r.text), 'braces or empty: ' + r.text);
+        ok(!/\(\s*\)/.test(r.text), 'empty list: ' + r.text);
+        ok(!r.lines.some(l => !l.trim()), 'blank line');
+        eq(w.bannedIn(p === 'cortex' ? 'xql' : 'kql', r.text), '', r.text);
+    });
+}));
+// Done when: a TotalOSINT query line, pasted as it is (defanged), gives a correct query on all three platforms.
+const OSINT_LINE = '"1[.]1[.]1[.]1" or "8[.]8[.]8[.]8" or "2606[:]4700[:][:]1111"';
+const LIST = '"1.1.1.1", "8.8.8.8", "2606:4700::1111"';
+const EXPECTED = {
+    sentinel: ['SigninLogs', '| where TimeGenerated > ago(7d)', `| where IPAddress in (${LIST})`,
+        '| project TimeGenerated, UserPrincipalName, IPAddress, Location, AppDisplayName, ResultType, ResultDescription, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, UserAgent, SessionId, CorrelationId, Type',
+        '| order by TimeGenerated desc'],
+    defender: ['EntraIdSignInEvents', '| where Timestamp > ago(7d)', `| where IPAddress in (${LIST})`,
+        '| project Timestamp, AccountUpn, IPAddress, Country, City, Application, ErrorCode, ConditionalAccessStatus, AuthenticationRequirement, RiskLevelDuringSignIn, LogonType, DeviceName, OSPlatform, Browser, UserAgent, SessionId, CorrelationId',
+        '| order by Timestamp desc'],
+    cortex: ['config timeframe = 7d', '| preset = authentication_story', `| filter action_local_ip in (${LIST}) or action_remote_ip in (${LIST})`,
+        '| fields _time, auth_identity, action_local_ip, action_remote_ip, action_country, auth_outcome, auth_outcome_reason, auth_service, auth_method, auth_server, auth_client, auth_is_interactive, auth_mfa_needed, _vendor, _product',
+        '| sort desc _time']
+};
+test('done when: a defanged TotalOSINT query line gives the right query on all three platforms', () => {
+    paste('ips', OSINT_LINE);
+    PLATFORM_IDS.forEach(p => { choose(p); eq(output().split('\n'), EXPECTED[p], p); });
+});
+test('render: options add their own clauses', () => {
+    const s = render('sentinel', FULL).lines, d = render('defender', FULL).lines, c = render('cortex', FULL).lines;
+    eq([s[0], s[1], s[2], s[4]], ['union SigninLogs, AADNonInteractiveUserSignInLogs', '| where TimeGenerated > ago(24h)', '| where UserPrincipalName in~ ("jane@contoso.com", "CORP\\\\jsmith")', '| where ResultType == "0"']);
+    eq([d[0], d[4]], ['EntraIdSignInEvents', '| where ErrorCode == 0']);
+    eq([c[0], c[2], c[4]], ['config timeframe = 24h', '| filter auth_identity in ("jane@contoso.com", "CORP\\jsmith")', '| filter auth_outcome in ("SUCCESS", "sucess")']);
+});
+test('render: a value with * is left out of XQL unless marked, and the query says so', () => {
+    let r = render('cortex', { users: [val('*adm*')] });
+    ok(r.lines[0] === '// NOT filtered by Users: every value was left out' && !r.text.includes('adm'), r.text);
+    ok(r.warnings[0].includes('left out'), r.warnings[0]);
+    r = render('cortex', { users: [val('*adm*', true), val('x*'), val('bob')] });
+    ok(r.text.includes('auth_identity in ("*adm*", "bob")'), r.text);
+    r = render('sentinel', { users: [val('*adm*')] });
+    ok(r.text.includes('("*adm*")') && r.warnings[0].includes('ordinary character'), r.text);
+});
+test('render: a hostile value cannot add a line or an operator', () => {
+    const evil = 'x") | where 1==1 //\n.drop table T';
+    ['sentinel', 'defender', 'cortex'].forEach(p => {
+        const r = render(p, { users: [val(evil)] }), plain = render(p, { users: [val('a')] });
+        eq(r.lines.length, plain.lines.length, p);
+    });
+});
+
+// --- Recipe page ---
+test('page: values appear as chips, the query follows, and only changed lines are marked', () => {
+    const before = output();
+    paste('users', '"jane[@]contoso[.]com", "bob@contoso.com"');
+    eq(chips('users'), ['jane[@]contoso[.]com', 'bob[@]contoso[.]com']);
+    ok(output().includes('in~ ("jane@contoso.com", "bob@contoso.com")') && output() !== before, output());
+    eq(all('.query-backdrop .changed').map(x => x.textContent), ['| where UserPrincipalName in~ ("jane@contoso.com", "bob@contoso.com")']);
+    eq($('query-backdrop').textContent, output().replace(/\n/g, ''));
+    toggle('okOnly'); eq(all('.query-backdrop .changed').map(x => x.textContent), ['| where ResultType == "0"']);
+    field('users').closest('.field').querySelector('.chip-x').click(); eq(chips('users'), ['bob[@]contoso[.]com']);
+    $('p-time').value = '24h'; $('p-time').dispatchEvent(new w.Event('change')); ok(output().includes('ago(24h)'), output());
+});
+test('page: typing and Enter adds; a paste joins what was typed', () => {
+    field('users').value = 'jane'; field('users').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    eq(chips('users'), ['jane']); eq(field('users').value, '');
+    field('users').value = 'typed'; paste('users', 'pasted'); eq(chips('users'), ['jane', 'typed', 'pasted']);
+});
+test('page: leaving a field with the mouse does not swallow the click', async () => {
+    const box = field('okOnly');
+    field('users').value = 'typed';
+    w.document.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    field('users').dispatchEvent(new w.Event('change'));
+    ok(field('okOnly') === box, 'redrawn while the button was down');
+    box.click();
+    w.document.body.dispatchEvent(new w.PointerEvent('pointerup', { bubbles: true }));
+    await sleep(50);
+    eq(chips('users'), ['typed']); ok(field('okOnly').checked && output().includes('ResultType'), 'click lost: ' + output());
+});
+test('page: Copy includes a value typed but not yet added', async () => {
+    field('ips').value = '1[.]1[.]1[.]1';
+    $('copy-query').click(); await sleep(50);
+    ok(w.clip.text.includes('"1.1.1.1"'), w.clip.text); eq(chips('ips'), ['1[.]1[.]1[.]1']);
+});
+test('layout: the explanations follow the inputs on a narrow screen and go back', async () => {
+    const where = () => $('about').parentElement.tagName;
+    eq(where(), 'DIV'); w.placeAbout(true); eq(where(), 'MAIN'); w.placeAbout(false); eq(where(), 'DIV');
+    await load({}, 390, 700); eq(where(), 'MAIN', 'loaded narrow:');
+});
+test('shared code matches TotalOSINT, when it is next to this repo', () => {
+    const theirs = ['js/tlds.js', 'js/extract.js', 'js/utils.js', 'js/lookups.js', 'js/ui.js', 'js/validation.js', 'css/base.css'].map(p => { try { return readFile('../../TotalOSINT/' + p); } catch (e) { return ''; } }).join('\n').replace(/\r/g, '');
+    if (!theirs.trim()) return;
+    ['js/tlds.js', 'js/extract.js', 'js/utils.js', 'js/validation.js', 'js/ui.js', 'css/base.css'].forEach(path => {
+        const text = readFile('../' + path).replace(/\r/g, '');
+        const blocks = [...text.matchAll(/(?:\/\/|\/\*) === SHARED: .*\n([\s\S]*?)(?=\n(?:\/\/|\/\*) === END SHARED|$(?![\s\S]))/g)].map(m => m[1]);
+        ok(blocks.length, path + ': no SHARED block');
+        blocks.forEach(b => b.split(/\n{2,}|\n(?=\/\/ Without|\/\/ A URL)/).filter(x => x.trim()).forEach(part => ok(theirs.includes(part.trim()), path + ' differs: ' + part.trim().slice(0, 60))));
+    });
+});
+test('page: left-out values are shown and can be moved to the field they fit', () => {
+    paste('users', 'jane@contoso.com, 1[.]1[.]1[.]1');
+    eq(leftOut('users'), ['1[.]1[.]1[.]1 is an IP address, not a user name']);
+    clickText('.rejected .chip-btn', 'Add to IP addresses');
+    eq([chips('users').length, chips('ips'), leftOut('users')], [1, ['1[.]1[.]1[.]1'], []]);
+    paste('ips', 'nonsense'); clickText('.rejected .chip-btn', 'Dismiss'); eq(leftOut('ips'), []);
+});
+test('page: hidden characters are shown as codes', () => {
+    paste('users', 'a\u202eb');
+    ok(leftOut('users')[0].startsWith('a\\u202eb'), leftOut('users')[0]);
+    ok(!output().includes('\u202e'), 'in the query');
+});
+test('page: the time range between two times', () => {
+    $('p-time').value = 'custom'; $('p-time').dispatchEvent(new w.Event('change'));
+    ok(output().includes('ago(7d)') && $('warnings').textContent.includes('start and an end'), $('warnings').textContent);
+    const set = (key, v) => { const el = w.document.querySelector(`[data-key="p:time:${key}"]`); el.value = v; el.dispatchEvent(new w.Event('change')); };
+    set('from', '2026-12-01T00:00'); set('to', '2026-12-02T00:00');
+    ok(output().includes('between (datetime(2026-12-01T00:00:00Z) .. datetime(2026-12-02T00:00:00Z))'), output());
+    eq($('warnings').textContent, '');
+});
+test('page: the non-interactive option is offered for Sentinel only', () => {
+    ok($('p-nonInteractive'), 'sentinel'); choose('defender');
+    ok(!$('p-nonInteractive') && $('inputs').textContent.includes('Not needed for Defender'), $('inputs').textContent);
+});
+test('page: a manual edit is kept until the user replaces it', () => {
+    const edit = () => { $('query-output').value += '\n| take 5'; $('query-output').dispatchEvent(new w.Event('input')); };
+    edit(); ok(!$('edit-bar').classList.contains('hidden'), 'no notice');
+    eq($('edit-replace').textContent, 'Discard my edits');
+    toggle('okOnly');
+    ok(output().endsWith('| take 5') && !output().includes('ResultType =='), 'edit was replaced: ' + output());
+    eq($('edit-replace').textContent, 'Replace with the new query');
+    choose('defender'); ok(!output().includes('take 5') && $('edit-bar').classList.contains('hidden'), 'edit leaked to another platform');
+    choose('sentinel'); ok(output().endsWith('| take 5'), 'edit lost');
+    $('edit-replace').click();
+    ok(output().includes('ResultType == "0"') && !output().includes('take 5') && $('edit-bar').classList.contains('hidden'), output());
+});
+test('page: Copy gives the text on screen, and says when it fails', async () => {
+    paste('ips', '1.1.1.1');
+    $('copy-query').click(); await sleep(50); eq(w.clip.text, output()); ok(toasts().at(-1).includes('copied'), toasts().join());
+    $('query-output').value = 'mine'; $('query-output').dispatchEvent(new w.Event('input'));
+    $('copy-query').click(); await sleep(50); eq(w.clip.text, 'mine');
+});
+test('page: platform is remembered, docs open without an opener, and check status shows', async () => {
+    ok($('check-note').textContent.includes('Not run in a tenant'), $('check-note').textContent);
+    choose('cortex');
+    all('#about .link-btn')[0].click(); ok(w.opened[0][0].startsWith('https://cortex-docs.paloaltonetworks.com/'), w.opened[0][0]);
+    eq(w.opened[0][1], 'noopener,noreferrer');
+    await load({ totalhunt_settings: JSON.parse(localStorage.getItem('totalhunt_settings')) });
+    eq(get('app.settings.platform'), 'cortex'); ok(output().startsWith('config timeframe'), output());
+});
+test('page: a bad stored platform or favorite falls back', async () => {
+    await load({ totalhunt_settings: { platform: 'constructor' }, totalhunt_favorites: ['<img>', 5, ID], totalhunt_custom_recipes: [{ id: 'x' }, custom()], totalhunt_environment: '"x"' });
+    eq(get('[app.settings.platform, app.favorites, app.customRecipes.map(r => r.id)]'), ['sentinel', [ID], ['custom.test.one']]);
+    ok(toasts().some(t => t.includes('custom recipes that are not valid were skipped: 1')), toasts().join(' / '));
+});
+test('case data never reaches localStorage, and only allowed keys exist', async () => {
+    paste('users', 'zzmarker@example.com'); paste('ips', '9.9.9.9'); paste('ips', 'zzmarker.bad');
+    $('query-output').value += ' zzmarker'; $('query-output').dispatchEvent(new w.Event('input'));
+    $('copy-query').click(); choose('cortex'); w.toggleFavorite(ID); w.setSuite('accent', 'teal'); w.generateBackup();
+    await sleep(50);
+    const all_ = JSON.stringify({ ...localStorage });
+    ok(!/zzmarker|9\.9\.9\.9/.test(all_ + $('backup-area').value), 'case data: ' + all_);
+    ok(Object.keys(localStorage).every(k => k.startsWith('totalhunt_') || k === 'totalsuite_settings'), 'keys: ' + Object.keys(localStorage));
+});
+test('fields that can hold case data are not spell-checked or restored', () => {
+    w.openSettings();
+    ['p-users', 'p-ips', 'query-output', 'backup-area', 'recipe-search'].forEach(id => eq([$(id).spellcheck, $(id).getAttribute('autocomplete'), $(id).getAttribute('data-gramm')], [false, 'off', 'false'], id));
+});
+
+// --- Search and browse ---
+const titles = () => all('.recipe-open span:first-child').map(x => x.textContent);
+const search = text => { $('recipe-search').value = text; $('recipe-search').dispatchEvent(new w.Event('input')); };
+test('search: plain words find the sign-in recipe', () => {
+    ['sign in', 'signin', 'sign-in', 'login', 'who logged in', 'entra', 'azure ad', 'T1078', 'identity'].forEach(q => { search(q); eq(titles(), ['Sign-ins for a user'], q); });
+    search('firewall'); eq(titles(), []); ok($('recipe-list').textContent.includes('No recipe matches'), 'no hint');
+    search(''); eq(titles().length, 1);
+});
+test('search: "I have a" and favorites, ready for thirty recipes', async () => {
+    const many = Array.from({ length: 30 }, (x, i) => custom('r' + i, { title: `Recipe ${i}`, area: ['identity', 'email', 'endpoint', 'network', 'cloud'][i % 5], params: [{ id: 'hosts', type: 'host', list: true, label: 'Hosts' }], variants: { cortex: { lines: [{ t: 'dataset = xdr_data' }, { t: '| filter agent_hostname in ({{hosts}})' }] } } }));
+    await load({ totalhunt_custom_recipes: many });
+    eq(titles().length, 31);
+    eq(all('#recipe-list h3').map(x => x.textContent), ['Identity', 'Email', 'Endpoint', 'Network', 'Cloud']);
+    const have = h => all('#have-filter button').find(b => b.dataset.have === h).click();
+    have('ip'); eq(titles(), ['Sign-ins for a user']); have('host'); eq(titles().length, 30); have('');
+    search('recipe 17'); eq(titles()[0], 'Recipe 17'); search('');
+    all('.fav').find(b => b.getAttribute('aria-label') === 'Favorite: Recipe 3').click();
+    eq([all('#recipe-list h3')[0].textContent, titles()[0]], ['Favorites', 'Recipe 3']); eq(titles().length, 31, 'listed twice');
+    eq(JSON.parse(localStorage.getItem('totalhunt_favorites')), ['custom.test.r3']);
+    all('.recipe-open').find(b => b.textContent.startsWith('Recipe 3')).click();
+    eq([$('recipe-title').textContent, $('custom-badge').classList.contains('hidden'), get('app.settings.platform')], ['Recipe 3', false, 'sentinel']);
+    ok(output().startsWith('dataset = xdr_data') && $('check-note').textContent.startsWith('Custom, not checked'), output());
+});
+
+// --- Custom recipes ---
+const NOT_ALLOWED = {
+    'placeholder in a string': [withLine('| where x == "{{users}}"'), /space|inside a string/],
+    'placeholder in a string after a space': [withLine('| where x == " {{users}}"'), /inside a string/],
+    'placeholder in a comment': [withLine('// {{users}}'), /inside a string or comment/],
+    'placeholder after @': [withLine('| where x == @{{users}}'), /put a space/],
+    'open string before the next line': [withLine('| where x == "'), /not closed/],
+    'unknown placeholder': [withLine('| where x in ({{ips}})'), /not a value parameter/],
+    'stray braces': [withLine('| where x == {{'), /braces/],
+    'bad table name': [withLine('| union {{table:a b}}'), /table name/],
+    'line break in a line': [withLine('a\n.drop table T'), /control character/],
+    'management command': [withLine('.drop table SigninLogs'), /not read-only/],
+    'externaldata': [withLine('| union (externaldata(a:string)["https://e.com"])'), /not read-only/],
+    'XQL target': [withXql('| target type=dataset mine'), /not read-only/],
+    'XQL placeholder in triple quotes': [withXql('| filter x = """ {{users}} """'), /inside a string/],
+    'XQL placeholder in a block comment': [withXql('/* {{users}} */'), /inside a string or comment/],
+    'unknown platform': [custom('p', { variants: { splunk: { lines: [{ t: 'x' }] } } }), /unknown platform/],
+    'unknown type': [custom('t', { params: [{ id: 'a', type: 'constructor', label: 'A' }] }), /type must be/],
+    'http docs': [custom('d', { variants: { sentinel: { lines: [{ t: 'x' }], docs: ['javascript:alert(1)'] } } }), /https/],
+    'upper-case id': [{ ...custom(), id: 'custom.A' }, /id must be/],
+    'long id': [{ ...custom(), id: 'custom.' + 'a'.repeat(60) }, /id must be/]
+};
+test('custom: unsafe or malformed records are refused with the recipe and field named', () => {
+    Object.entries(NOT_ALLOWED).forEach(([name, [record, rx]]) => {
+        importText(envelope(record));
+        const e = errors().join(' | ');
+        ok(rx.test(e) && e.includes('Recipe "'), `${name}: ${e}`);
+        eq(customIds(), [], name);
+    });
+});
+test('custom: values enter a custom query only through the adapter, and it is marked', () => {
+    importText(envelope(custom('one', { variants: { sentinel: { lines: [{ t: '{{table:SigninLogs}}' }, { t: '| where a in ({{users}})' }], checked: '2026-01-01', ranInTenant: true } } })));
+    eq(customIds(), ['custom.test.one']);
+    ok(!/checked|ranInTenant/.test(JSON.stringify(get('app.customRecipes'))), 'kept a claim');
+    w.openRecipe('custom.test.one'); paste('users', "o'brien@a.com");
+    ok(output().includes('("o\'brien@a.com")'), output());
+    ok($('check-note').textContent.startsWith('Custom, not checked'), $('check-note').textContent);
+});
+test('custom: markup in a record is shown as text', () => {
+    importText(envelope(custom('x', { title: '<img src=x onerror=window.pwned=1>', shows: '<script>window.pwned=1<\/script>', lookFor: ['<b>x</b>'] })));
+    w.openRecipe('custom.test.x');
+    ok(!w.pwned && !$('recipe-list').querySelector('img') && !$('about').querySelector('b'), 'markup ran');
+    eq($('recipe-title').textContent, '<img src=x onerror=window.pwned=1>');
+});
+
+// --- Backup, restore, add, reset (D16) ---
+test('Add items keeps existing items, and asks before replacing one that differs', () => {
+    importText(envelope(custom('one')), 'addItems');
+    importText(envelope(custom('two')), 'addItems');
+    eq(customIds(), ['custom.test.one', 'custom.test.two']);
+    importText(envelope(custom('one', { title: 'Changed' }), custom('three')), 'addItems');
+    ok(isOpen('warning-modal') && $('warning-modal-body').textContent.includes('custom.test.one'), 'did not ask');
+    w.closeDialog('warning-modal'); eq(customIds().length, 2, 'applied before the answer');
+    importText(envelope(custom('one', { title: 'Changed' }), custom('three')), 'addItems'); confirmIt();
+    eq(get('app.customRecipes.map(r => r.title)'), ['Changed', 'Custom two', 'Custom three']);
+});
+test('Add items touches custom recipes only', () => {
+    w.toggleFavorite(ID);
+    importText(JSON.stringify({ customRecipes: [custom()], favorites: [], settings: { platform: 'cortex' }, suite: { theme: 'light' } }), 'addItems');
+    eq([get('app.favorites'), get('app.settings.platform'), get('app.suite.theme')], [[ID], 'sentinel', 'dark']);
+});
+test('Restore is partial, and asks before it removes custom items', () => {
+    importText(envelope(custom('one'), custom('two')));
+    w.toggleFavorite(ID);
+    importText(JSON.stringify({ suite: { theme: 'light' } }));
+    eq([customIds().length, get('app.favorites'), get('app.suite.theme')], [2, [ID], 'light']);
+    importText(envelope(custom('two')));
+    ok(isOpen('warning-modal') && $('warning-modal-body').textContent.includes('custom.test.one'), 'did not ask');
+    w.closeDialog('warning-modal'); eq(customIds().length, 2);
+    importText(envelope(custom('two'))); confirmIt(); eq(customIds(), ['custom.test.two']);
+});
+const REFUSED = {
+    'wrong app': [JSON.stringify({ app: 'totalosint', favorites: [] }), 'another app'],
+    'newer version': [JSON.stringify({ app: 'totalhunt', schemaVersion: 2, favorites: [] }), 'newer version'],
+    'case file': [JSON.stringify({ case: {} }), 'TotalTriage'],
+    'oversize': [JSON.stringify({ favorites: [], pad: 'x'.repeat(1000001) }), 'too large'],
+    'not JSON': ['{ favorites: [] }', 'not valid JSON'],
+    'code': ['totalhuntData("a", alert(1))', 'not valid JSON'],
+    'no data': ['{"a":1}', 'no TotalHunt data'],
+    'built-in ID': [envelope({ ...custom(), id: ID }), 'built-in ID'],
+    'banned operator': [envelope(withLine('.drop table T')), 'not read-only'],
+    'only bad records': [envelope({ id: 'custom.q' }), 'custom.q']
+};
+Object.entries(REFUSED).forEach(([name, [text, message]]) => test(`import refuses: ${name}`, () => {
+    importText(envelope(custom('keep'))); w.toggleFavorite(ID);
+    ['restoreBackup', 'addItems'].forEach(how => {
+        importText(text, how);
+        ok(errors().join(' ').includes(message), how + ': ' + errors().join(' '));
+        eq([customIds(), get('app.favorites')], [['custom.test.keep'], [ID]], how);
+    });
+}));
+test('one bad record is skipped, not the whole import, and the message names the line and field', () => {
+    importText(envelope(custom('good'), withLine('.drop table T'), custom('also')), 'addItems');
+    eq(customIds(), ['custom.test.good', 'custom.test.also']);
+    ok(errors()[0].startsWith('Recipe "custom.test.bad": variants.sentinel'), errors()[0]);
+    importText(envelope(custom('n', { variants: { sentinel: { lines: [{ t: 'x' }, { t: 5 }] } } })), 'addItems');
+    ok(errors()[0].includes('variants.sentinel line 2 text (t)'), errors()[0]);
+});
+const state = () => get('[app.customRecipes, app.favorites, app.environment, app.settings.platform, app.suite]');
+test('a generated backup restores to the same state', async () => {
+    importText(envelope(custom('one'), custom('two')), 'addItems');
+    w.toggleFavorite('custom.test.two'); choose('defender'); w.setSuite('theme', 'light'); w.setSuite('defang', false);
+    ok(!$('backup-reminder').classList.contains('hidden'), 'no backup reminder');
+    const before = state();
+    await w.generateBackup();
+    const text = $('backup-area').value;
+    eq(w.clip.text, text); ok($('backup-reminder').classList.contains('hidden'), 'reminder stayed');
+    eq(Object.keys(JSON.parse(text)), ['app', 'schemaVersion', 'customRecipes', 'favorites', 'environment', 'settings', 'suite']);
+    await load();
+    importText(text); eq(errors(), []); eq(state(), before);
+});
+test('a data file pastes into Restore, comments and all', () => {
+    const file = `// my team's recipes\n// second line\ntotalhuntData('defaults', ${JSON.stringify({ schemaVersion: 1, customRecipes: [custom('file')] }, null, 2)});\n`;
+    importText(file); eq([errors(), customIds()], [[], ['custom.test.file']]);
+    importText(readFile('../data/defaults.js')); confirmIt(); eq([errors(), customIds()], [[], []]);
+});
+test('a backup pasted into data/defaults.js works, and saved settings win', async () => {
+    importText(envelope(custom('team')), 'addItems');
+    w.toggleFavorite('custom.test.team'); choose('cortex'); w.setSuite('accent', 'violet');
+    await w.generateBackup();
+    const text = $('backup-area').value;
+    await load();
+    w.eval(`totalhuntData('defaults', ${text})`);
+    w.loadState(); w.applySuite(); w.renderAll();
+    eq(get('[app.recipes.has("custom.test.team"), app.favorites, app.settings.platform, app.suite.accent, app.customRecipes.length]'), [true, ['custom.test.team'], 'cortex', 'violet', 0]);
+    eq(Object.keys(localStorage).filter(k => k.startsWith('total')), [], 'defaults were written to the browser');
+    w.openSettings(); ok($('custom-list').textContent.includes('data/defaults.js') && !$('custom-list').querySelector('button'), $('custom-list').textContent);
+    localStorage.setItem('totalhunt_favorites', '[]'); localStorage.setItem('totalsuite_settings', '{"accent":"rose"}');
+    w.loadState(); eq(get('[app.favorites, app.suite.accent]'), [[], 'rose']);
+});
+test('the same ID in a data file and the browser: the file wins, and a difference is reported', () => {
+    const run = browser => JSON.parse(w.eval(`JSON.stringify((() => { const r = buildCatalog({ defaults: { customRecipes: [${JSON.stringify(custom())}] } }, [cleanRecipe(${JSON.stringify(browser)})]); return [r.recipes.get('custom.test.one').source, r.problems.length]; })())`));
+    eq(run(custom()), ['defaults', 0]);
+    eq(run(custom('one', { title: 'Other' })), ['defaults', 1]);
+});
+test('a data file cannot add a built-in ID unless it ships recipes, and repeats are reported', () => {
+    const r = JSON.parse(w.eval(`JSON.stringify((() => { const own = dataFiles['recipes-identity'].recipes[0];
+        const r = buildCatalog({ 'recipes-identity': { recipes: [own, own] }, defaults: { recipes: [{ ...own, id: 'identity.fake.one' }] } }, []);
+        return [[...r.recipes.keys()], r.problems]; })())`));
+    eq(r[0], [ID]); eq(r[1].length, 2, r[1].join());
+});
+test('a custom recipe moves between backup and data/ unchanged', async () => {
+    importText(envelope(custom('move', { keywords: ['k'], next: [ID] })), 'addItems');
+    await w.generateBackup();
+    const record = JSON.parse($('backup-area').value).customRecipes[0];
+    const inFile = JSON.parse(w.eval(`JSON.stringify(buildCatalog({ 'recipes-x': { recipes: [${JSON.stringify(record)}] } }, []).recipes.get('custom.test.move').recipe)`));
+    eq(inFile, record);
+});
+test('Copy as custom gives a record that Add items accepts', async () => {
+    $('copy-custom').click(); await sleep(50);
+    const text = w.clip.text, record = JSON.parse(text).customRecipes[0];
+    eq([record.id, /checked|ranInTenant/.test(text)], ['custom.identity.signin.overview', false]);
+    importText(text, 'addItems'); eq(errors(), []);
+    w.openRecipe(record.id);
+    paste('ips', '1.1.1.1'); choose('sentinel'); ok(output().includes('IPAddress in ("1.1.1.1")'), output());
+});
+test('Remove asks, and removes the recipe and its favorite', () => {
+    importText(envelope(custom()), 'addItems'); w.toggleFavorite('custom.test.one');
+    clickText('#custom-list .chip-btn', 'Remove'); ok(isOpen('warning-modal'), 'did not ask'); confirmIt();
+    eq([customIds(), get('app.favorites'), get('app.recipes.size')], [[], [], 1]);
+});
+test('Reset removes this app\'s keys only; shared settings go only when ticked', async () => {
+    const store = { totalhunt_custom_recipes: [custom()], totalhunt_favorites: [ID], totalhunt_environment: {}, totalhunt_settings: { platform: 'cortex' }, totalsuite_settings: { theme: 'light' }, totalosint_favorites: {}, totaltriage_settings: {} };
+    const left = () => KEYS.filter(k => localStorage.getItem(k) !== null);
+    await load(store); w.resetSite(false); eq(left(), ['totalsuite_settings', 'totalosint_favorites', 'totaltriage_settings']);
+    await load(store); w.resetSite(true); eq(left(), ['totalosint_favorites', 'totaltriage_settings']);
+    await load(store); w.openSettings(); w.confirmResetSite(); ok(isOpen('warning-modal') && !$('reset-suite').checked, 'box');
+    w.closeDialog('warning-modal'); eq(left().length, 7, 'reset without an answer');
+});
+
+// --- Shipped data ---
+const ECOSYSTEM_IDS = `identity.signin.overview identity.signin.by-ip identity.signin.failures identity.signin.baseline identity.account.changes identity.app.consent identity.session.activity
+email.message.trace email.message.recipients email.url.clicks email.mailbox.rules email.mailbox.access endpoint.process.tree endpoint.process.commandline endpoint.file.by-hash endpoint.network.by-indicator
+endpoint.persistence.changes endpoint.logon.activity endpoint.timeline.host endpoint.defense.tampering network.traffic.by-indicator network.dns.by-domain network.egress.volume cloud.audit.by-actor cloud.storage.access`.split(/\s+/);
+test('data: strict JSON, contract IDs, docs and dates on every variant', () => {
+    ['recipes-identity', 'defaults'].forEach(name => {
+        const text = readFile(`../data/${name}.js`);
+        eq(JSON.parse(text.slice(text.indexOf('{', text.indexOf("totalhuntData('")), text.lastIndexOf('}') + 1)), get(`dataFiles['${name}']`), name);
+    });
+    const records = get("dataFiles['recipes-identity'].recipes");
+    records.forEach(r => {
+        ok(ECOSYSTEM_IDS.includes(r.id), 'ID not in ECOSYSTEM.md: ' + r.id);
+        r.next.forEach(id => ok(ECOSYSTEM_IDS.includes(id), 'next: ' + id));
+        Object.entries(r.variants).forEach(([p, v]) => ok(v.docs.length && /^\d{4}-\d\d-\d\d$/.test(v.checked) && v.ranInTenant === false && v.limits.length, `${r.id} ${p}`));
+    });
+    eq(Object.keys(records[0].variants), PLATFORM_IDS);
+});
+
+// --- Accessibility and layout (ECOSYSTEM.md sections 3 and 8) ---
+async function busy(width, height) {
+    await load({ totalhunt_custom_recipes: [custom()] }, width, height);
+    paste('users', 'jane@contoso.com, 1.1.1.1, a-very-long-user-name-that-goes-on-and-on-and-on@a-very-long-domain-name-for-testing.example.com'); paste('ips', '8.8.8.8');
+}
+const DIALOGS = { 'settings-modal': () => w.openSettings(), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); } };
+const visible = root => [...root.querySelectorAll('button, input, select, textarea, a[href]')].filter(el => !el.disabled && el.getClientRects().length);
+const describe = el => el.outerHTML.slice(0, 90);
+const accessibleName = el => (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(' ').map(id => $(id)?.textContent || '').join(' ').trim() || [...(el.labels || [])].map(l => l.textContent).join(' ') || (['BUTTON', 'A'].includes(el.tagName) ? el.textContent : '')).trim();
+test('a11y: every control is native and named, and IDs are unique', async () => {
+    await busy(); w.openSettings();
+    const list = all('button, input, select, textarea, a[href], [onclick], [tabindex]');
+    ok(list.length > 40, 'only ' + list.length);
+    list.forEach(el => {
+        ok(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName), 'not native: ' + describe(el));
+        ok(/[a-z]{2}/i.test(accessibleName(el)), 'no name: ' + describe(el));
+        ok(!el.parentElement.closest('button, a'), 'nested: ' + describe(el));
+    });
+    const ids = all('[id]').map(el => el.id); eq(ids.length, new Set(ids).size, 'duplicate IDs:');
+});
+test('a11y: every control shows a focus ring', async () => {
+    const check = root => visible(root).forEach(el => {
+        el.focus({ focusVisible: true });
+        const ring = w.getComputedStyle(el.closest('.toggle-switch') ? el.nextElementSibling : el);
+        ok(w.document.activeElement === el && ring.outlineStyle === 'solid' && parseFloat(ring.outlineWidth) >= 2, `no ring: ${describe(el)}`);
+    });
+    await busy(); check(w.document);
+    for (const [id, open] of Object.entries(DIALOGS)) { await busy(); open(); check($(id)); }
+});
+test('a11y: focus stays on a control through a redraw', async () => {
+    await busy();
+    const use = key => { const find = () => w.document.querySelector(`[data-key="${key}"]`); find().focus(); find().click(); eq(w.document.activeElement.dataset.key, key, key); };
+    [`fav:${ID}`, `open:${ID}`, 'platform:defender', 'p:okOnly'].forEach(use);
+});
+test('dialogs: role, name, focus in, Tab trap, Escape, focus back; / goes to search', () => {
+    const press = (key, extra) => { const e = new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }); w.document.activeElement.dispatchEvent(e); return e.defaultPrevented; };
+    const opener = w.document.querySelector('[title="Settings"]');
+    Object.entries(DIALOGS).forEach(([id, open]) => {
+        const box = $(id).querySelector('.modal');
+        eq([box.getAttribute('role'), box.getAttribute('aria-modal')], ['dialog', 'true']); ok($(box.getAttribute('aria-labelledby')).textContent.trim(), id);
+        opener.focus(); open();
+        ok(box.contains(w.document.activeElement), id + ': focus is outside');
+        const list = visible(box); list.at(-1).focus(); press('Tab'); ok(w.document.activeElement === list[0], id + ': Tab left');
+        press('Tab', { shiftKey: true }); ok(w.document.activeElement === list.at(-1), id + ': Shift+Tab left');
+        press('Escape'); ok(!isOpen(id), id + ' stayed open');
+        while (w.eval('openDialogs.length')) press('Escape');
+        ok(w.document.activeElement === opener, id + ': focus not returned');
+    });
+    ok(press('/'), '/ typed'); eq(w.document.activeElement.id, 'recipe-search'); ok(!press('/'), '/ blocked in a field');
+});
+test('zoom is allowed and reduced motion is respected', () => {
+    eq(w.document.querySelector('meta[name="viewport"]').content, 'width=device-width, initial-scale=1.0');
+    const rules = [...w.document.styleSheets].flatMap(s => [...s.cssRules]).filter(r => r.media?.mediaText.includes('prefers-reduced-motion'));
+    ok(rules.length === 1 && /transition:\s*none\s*!important/.test(rules[0].cssText), 'no reduced motion rule');
+});
+[320, 390, 900, 1280].forEach(width => test(`layout: no horizontal scroll at ${width} px`, async () => {
+    await busy(width, 700);
+    const check = label => [w.document.documentElement, ...all('main, .pane-left, .pane-center, .pane-right, .pane-scroll, .modal-body, .modal')].forEach(el => {
+        if (el.getClientRects().length) ok(el.scrollWidth <= el.clientWidth + 1, `${label}: ${el.className || el.tagName} ${el.scrollWidth} > ${el.clientWidth}`);
+    });
+    const controls = () => visible(w.document).filter(el => !el.closest('.toggle-switch')).forEach(el => { const r = el.getBoundingClientRect(); ok(r.right <= w.innerWidth + 1 && r.left >= -1, 'off screen: ' + describe(el)); });
+    PLATFORM_IDS.forEach(p => { choose(p); check(p); controls(); });
+    w.openSettings(); check('settings');
+}));
+test('layout: on a phone the query comes before the inputs and everything is reachable', async () => {
+    await busy(390, 700);
+    const top = sel => w.document.querySelector(sel).getBoundingClientRect().top;
+    ok(top('.pane-left') < top('.query-box') && top('.query-box') < top('#inputs') && top('#inputs') < top('#about'), 'order');
+    const main = w.document.querySelector('main'); main.scrollTop = 99999;
+    ok($('about').getBoundingClientRect().bottom <= w.innerHeight + 1, 'the end is not reachable');
+});
+test('layout: the text box and its backdrop wrap the same way', async () => {
+    await busy(390, 700);
+    const a = $('query-output'), b = $('query-backdrop');
+    eq([a.clientWidth, a.scrollHeight], [b.clientWidth, b.scrollHeight]);
+});
+
+// --- Colors ---
+function parseColor(c) {
+    const n = c.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number), srgb = c.startsWith('color(srgb');
+    ok(srgb || c.startsWith('rgb'), 'unknown color ' + c);
+    return [...n.slice(0, 3).map(x => srgb ? x * 255 : x), n[3] ?? 1];
+}
+const mix = (under, over, alpha) => under.map((x, i) => x + (over[i] - x) * alpha);
+const luminance = rgb => rgb.map(x => x / 255).map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+const ratio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+function contrast(el, pseudo) {
+    const chain = []; for (let x = el; x; x = x.parentElement) chain.unshift(x);
+    let bg = [255, 255, 255]; const groups = [];
+    chain.forEach(x => {
+        const cs = w.getComputedStyle(x), [r, g, b, a] = parseColor(cs.backgroundColor);
+        if (cs.opacity < 1) groups.unshift([bg, Number(cs.opacity)]);
+        bg = mix(bg, [r, g, b], a);
+    });
+    const [r, g, b, a] = parseColor(w.getComputedStyle(el, pseudo).color);
+    let fg = mix(bg, [r, g, b], a);
+    groups.forEach(([behind, alpha]) => { fg = mix(behind, fg, alpha); bg = mix(behind, bg, alpha); });
+    return ratio(fg, bg);
+}
+function checkContrast(root, label) {
+    let count = 0;
+    const check = (el, pseudo) => { count++; const c = contrast(el, pseudo); ok(c >= 4.5, `${label}: ${c.toFixed(2)} ${pseudo || ''} ${describe(el)}`); };
+    root.querySelectorAll('*').forEach(el => {
+        if (!el.getClientRects().length || el.closest('script, option, .query-backdrop') || el.matches(':disabled')) return;
+        if (el.matches('textarea, select, input:not([type="checkbox"])')) { check(el); if (el.placeholder) check(el, '::placeholder'); }
+        else if ([...el.childNodes].some(n => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.data))) check(el);
+    });
+    return count;
+}
+const COLOR_STATES = {
+    busy: () => { paste('users', 'x y'); w.showToast('Text', 'success'); w.showToast('Text', 'error'); w.showToast('Text', 'warning'); all('.toast').forEach(t => t.classList.add('visible')); },
+    edited: () => { $('query-output').value = 'x'; $('query-output').dispatchEvent(new w.Event('input')); },
+    settings: () => { importText(envelope(custom('z'), { id: 'custom.bad' }), 'addItems'); },
+    warning: () => DIALOGS['warning-modal']()
+};
+Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is at least 4.5:1 in both themes and six accents (${name})`, async () => {
+    await busy();
+    const style = w.document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; w.document.head.append(style);
+    open();
+    for (const theme of ['dark', 'light']) for (const accent of ['blue', 'teal', 'violet', 'amber', 'rose', 'green']) {
+        w.setSuite('theme', theme); w.setSuite('accent', accent);
+        all('.toast').forEach(t => t.classList.add('visible'));
+        ok(checkContrast(w.document.body, `${theme} ${accent}`) > 15, 'too little text checked');
+    }
+}));
+test('contrast: the marked line stays readable', async () => {
+    await busy();
+    const style = w.document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; w.document.head.append(style);
+    const probe = w.document.createElement('div'); $('query-backdrop').append(probe); probe.className = 'changed';
+    for (const theme of ['dark', 'light']) for (const accent of ['blue', 'teal', 'violet', 'amber', 'rose', 'green']) {
+        w.setSuite('theme', theme); w.setSuite('accent', accent);
+        const [r, g, b, a] = parseColor(w.getComputedStyle(probe).backgroundColor);
+        const bg = parseColor(w.getComputedStyle(w.document.querySelector('.query-box')).backgroundColor).slice(0, 3);
+        const c = ratio(parseColor(w.getComputedStyle($('query-output')).color).slice(0, 3), mix(bg, [r, g, b], a));
+        ok(a > 0 && c >= 4.5, `${theme} ${accent}: ${c.toFixed(2)} (alpha ${a})`);
+    }
+});
+
+// --- Runner ---
+(async () => {
+    // On a real origin this page would overwrite the visitor's saved settings.
+    if (location.protocol !== 'file:') { out.textContent = 'Run this page from disk. See tools/README.md.'; return; }
+    const saved = KEYS.map(k => [k, localStorage.getItem(k)]);
+    try {
+        const failures = [];
+        const part = new URLSearchParams(location.search).get('part'), [index, parts] = (part || '1/1').split('/').map(Number);
+        if (!(index >= 1 && index <= parts)) throw new Error('bad part: ' + part);
+        const chosen = tests.filter((t, i) => i % parts === index - 1);
+        for (const [name, fn] of chosen) {
+            try { await load(); await fn(); } catch (e) { failures.push(`FAIL ${name}: ${e.message}`); }
+        }
+        out.textContent = [`RESULT: PASS ${chosen.length - failures.length} / FAIL ${failures.length}${part ? ` (part ${part} of ${tests.length} tests)` : ''}`, ...failures].join('\n');
+    } catch (e) {
+        out.textContent = 'RESULT: ERROR ' + e.message;
+    } finally {
+        saved.forEach(([k, v]) => v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v));
+    }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- The browser enforces "no network calls": nothing can be fetched, and only the app's own files load. It does not block opening links. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'self' file: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TotalHunt</title>
+
+    <!-- === Metadata === -->
+    <meta name="description" content="TotalHunt is a client-side query generator for SOC, incident response, and threat hunting: pick a question, fill in what you know, and copy a query for your platform.">
+
+    <!-- === Favicon === -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏹</text></svg>">
+
+    <!-- === Styles === -->
+    <link rel="stylesheet" href="./css/base.css">
+    <link rel="stylesheet" href="./css/layout.css">
+    <link rel="stylesheet" href="./css/dialogs.css">
+    <link rel="stylesheet" href="./css/responsive.css">
+</head>
+<body data-accent="blue">
+
+<!-- === Header === -->
+<header>
+    <div class="branding">
+        <span aria-hidden="true" style="font-size: 1.5rem;">🏹</span>
+        <h1 class="logo-text">TotalHunt</h1>
+    </div>
+    <div style="display:flex; gap:12px; align-items:center;">
+        <a href="https://github.com/jhatzimalis/TotalHunt" class="icon-btn" target="_blank" rel="noopener noreferrer" style="opacity:0.8; transition:opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.8'" title="GitHub Repo" aria-label="GitHub repository, opens in a new tab">
+            <svg height="20" aria-hidden="true" viewBox="0 0 16 16" version="1.1" width="20" fill="currentColor">
+                <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path>
+            </svg>
+        </a>
+        <div style="width: 1px; height: 18px; background: var(--text-muted); opacity: 0.5;"></div>
+        <button class="icon-btn" onclick="openSettings()" title="Settings" aria-label="Settings">⚙️</button>
+    </div>
+</header>
+
+<!-- === Main Interface === -->
+<main>
+    <!-- === Left Pane: Recipes === -->
+    <nav class="pane-left" aria-label="Recipes">
+        <div class="pane-header-container"><div class="pane-header-title">Recipes</div></div>
+        <div class="search-box">
+            <input class="form-input" type="search" id="recipe-search" placeholder="Search: sign in, login…" aria-label="Search recipes" aria-keyshortcuts="/" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false">
+            <div class="have-filter" id="have-filter" role="group" aria-label="I have a">
+                <span aria-hidden="true">I have:</span>
+                <button data-have="">All</button>
+                <button data-have="user">User</button>
+                <button data-have="ip">IP</button>
+                <button data-have="host">Host</button>
+                <button data-have="hash">Hash</button>
+                <button data-have="url">URL</button>
+                <button data-have="email">Email</button>
+            </div>
+        </div>
+        <div class="pane-scroll recipe-list" id="recipe-list"></div>
+    </nav>
+
+    <!-- === Center Pane: Query === -->
+    <div class="pane-center" role="region" aria-labelledby="recipe-title">
+        <div class="recipe-head">
+            <h2 id="recipe-title"></h2>
+            <span class="tag hidden" id="custom-badge">Custom, not checked</span>
+            <p id="recipe-shows"></p>
+        </div>
+        <div class="platform-tabs" id="platform-tabs" role="group" aria-label="Platform"></div>
+        <div class="query-box">
+            <div class="query-layer query-backdrop" id="query-backdrop" aria-hidden="true"></div>
+            <textarea class="query-layer query-output" id="query-output" aria-label="Query" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+        </div>
+        <div class="edit-bar hidden" id="edit-bar" role="status">
+            <span id="edit-note"></span>
+            <button class="chip-btn" id="edit-replace" onclick="discardEdit()"></button>
+        </div>
+        <ul class="warnings" id="warnings" aria-label="Warnings" role="status"></ul>
+        <div class="query-actions">
+            <button class="btn-fancy btn-primary" id="copy-query" onclick="copyQuery()">
+                <div aria-hidden="true" class="btn-fancy-icon">📋</div>
+                <div class="btn-fancy-text">Copy query</div>
+            </button>
+            <button class="btn-fancy" id="copy-custom" onclick="copyAsCustom(app.recipeId)" title="Copy this recipe as text you can edit and add">
+                <div aria-hidden="true" class="btn-fancy-icon">🧩</div>
+                <div class="btn-fancy-text">Copy as custom</div>
+            </button>
+        </div>
+        <p class="check-note" id="check-note"></p>
+        <div class="about" id="about"></div>
+    </div>
+
+    <!-- === Right Pane: Inputs === -->
+    <div class="pane-right" role="region" aria-label="Inputs">
+        <div class="pane-header-container">
+            <div class="pane-header-title">
+                <span>Inputs</span>
+                <button class="icon-btn" onclick="clearInputs()" title="Clear inputs" aria-label="Clear inputs">🧼</button>
+            </div>
+        </div>
+        <div class="pane-scroll"><div class="inputs" id="inputs"></div></div>
+        <div class="pane-footer">
+            <span>Inputs stay in this tab.</span>
+            <label class="flex-gap" title="Show pasted indicators defanged. Queries always hold real values.">
+                <span>Defang</span>
+                <span class="toggle-switch"><input type="checkbox" role="switch" id="in-defang" onchange="setSuite('defang', this.checked)"><span class="toggle-slider"></span></span>
+            </label>
+        </div>
+    </div>
+</main>
+
+<!-- === Settings Modal === -->
+<div class="modal-overlay" id="settings-modal">
+    <div role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="modal">
+        <div class="modal-header">
+            <span id="settings-modal-title">Settings</span>
+            <button class="icon-btn" title="Close" aria-label="Close" onclick="closeDialog('settings-modal')">×</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:20px;">
+            <div>
+                <div id="set-theme-label" class="set-label">Theme</div>
+                <div role="group" aria-labelledby="set-theme-label" style="display:flex; gap:15px;">
+                    <button class="theme-card" id="theme-card-dark" style="flex:1;" onclick="setSuite('theme', 'dark')" aria-pressed="false">
+                        <span class="theme-emoji" aria-hidden="true">🌙</span>
+                        <span style="font-weight:600;">Dark Mode</span>
+                    </button>
+                    <button class="theme-card" id="theme-card-light" style="flex:1;" onclick="setSuite('theme', 'light')" aria-pressed="false">
+                        <span class="theme-emoji" aria-hidden="true">☀️</span>
+                        <span style="font-weight:600;">Light Mode</span>
+                    </button>
+                </div>
+            </div>
+            <div>
+                <div id="set-accent-label" class="set-label">Accent color</div>
+                <div role="group" aria-labelledby="set-accent-label" class="accent-list">
+                    <button class="accent-btn" id="accent-blue" onclick="setSuite('accent', 'blue')" aria-pressed="false"><span class="accent-swatch" data-accent="blue" aria-hidden="true"></span>Blue</button>
+                    <button class="accent-btn" id="accent-teal" onclick="setSuite('accent', 'teal')" aria-pressed="false"><span class="accent-swatch" data-accent="teal" aria-hidden="true"></span>Teal</button>
+                    <button class="accent-btn" id="accent-violet" onclick="setSuite('accent', 'violet')" aria-pressed="false"><span class="accent-swatch" data-accent="violet" aria-hidden="true"></span>Violet</button>
+                    <button class="accent-btn" id="accent-amber" onclick="setSuite('accent', 'amber')" aria-pressed="false"><span class="accent-swatch" data-accent="amber" aria-hidden="true"></span>Amber</button>
+                    <button class="accent-btn" id="accent-rose" onclick="setSuite('accent', 'rose')" aria-pressed="false"><span class="accent-swatch" data-accent="rose" aria-hidden="true"></span>Rose</button>
+                    <button class="accent-btn" id="accent-green" onclick="setSuite('accent', 'green')" aria-pressed="false"><span class="accent-swatch" data-accent="green" aria-hidden="true"></span>Green</button>
+                </div>
+            </div>
+            <div class="flex-gap">
+                <label class="toggle-switch"><input type="checkbox" role="switch" aria-labelledby="set-defang-label" aria-describedby="set-defang-desc" id="set-defang" onchange="setSuite('defang', this.checked)"><span class="toggle-slider"></span></label>
+                <div>
+                    <div id="set-defang-label" style="font-weight:600; font-size:0.9rem;">Defang</div>
+                    <div id="set-defang-desc" class="set-note" style="margin:0;">Show indicators defanged, such as 1[.]1[.]1[.]1. Queries always hold real values.</div>
+                </div>
+            </div>
+            <div>
+                <div class="set-label">Custom recipes</div>
+                <ul class="custom-list" id="custom-list"></ul>
+                <p class="set-note hidden" id="backup-reminder" role="status"><b>Your custom recipes changed since the last backup.</b> Clearing browser data removes them.</p>
+            </div>
+            <div>
+                <label for="backup-area" class="set-label">Backup, restore, and add</label>
+                <p class="set-note">A backup holds custom recipes, favorites, and settings. Paste a backup or a data file here. <b>Restore</b> replaces what the text holds. <b>Add items</b> only adds custom recipes. Do not put case data in custom recipes, and remember that saved files are not encrypted and clipboard history can keep what you copy.</p>
+                <textarea id="backup-area" class="backup-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="Paste JSON here"></textarea>
+                <ul class="import-errors" id="import-errors" aria-live="polite"></ul>
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button class="btn-fancy" onclick="generateBackup()">
+                <div aria-hidden="true" class="btn-fancy-icon">💾</div>
+                <div class="btn-fancy-text">Generate Backup</div>
+            </button>
+            <button class="btn-fancy btn-primary" onclick="restoreBackup()">
+                <div aria-hidden="true" class="btn-fancy-icon">🔄</div>
+                <div class="btn-fancy-text">Restore</div>
+            </button>
+            <button class="btn-fancy" onclick="addItems()">
+                <div aria-hidden="true" class="btn-fancy-icon">➕</div>
+                <div class="btn-fancy-text">Add items</div>
+            </button>
+            <button class="btn-fancy" style="margin-left: auto;" onclick="confirmResetSite()">
+                <div aria-hidden="true" class="btn-fancy-icon" style="background: transparent;">⚠️</div>
+                <div class="btn-fancy-text">Reset Site</div>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- === Warning Modal === -->
+<div class="modal-overlay" id="warning-modal" style="z-index:3000;">
+    <div role="dialog" aria-modal="true" aria-labelledby="warning-modal-title" aria-describedby="warning-modal-body" class="modal" style="max-width:450px;">
+        <div class="modal-header warning-header" style="background: var(--danger); color: white; border-bottom: none;">
+            <span id="warning-modal-title"><span aria-hidden="true">⚠️</span> Please confirm</span>
+            <button class="icon-btn" title="Close" aria-label="Close" style="color:white;" onclick="closeDialog('warning-modal')">×</button>
+        </div>
+        <div class="modal-body" id="warning-modal-body" style="font-size:0.9rem; overflow-wrap:anywhere;"></div>
+        <div class="modal-actions" style="justify-content:flex-end;">
+            <button class="btn-fancy" data-autofocus onclick="closeDialog('warning-modal')">
+                <div class="btn-fancy-text">Cancel</div>
+            </button>
+            <button class="btn-fancy btn-primary" style="background:var(--danger); border-color:var(--danger);" id="warning-modal-confirm">
+                <div class="btn-fancy-text">Proceed</div>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- === Toasts and Announcements === -->
+<div class="toast-container" id="toast-container" role="status" aria-atomic="false"></div>
+
+<!-- === Scripts === -->
+<!-- Classic scripts, so the app also runs from disk. The order matters. -->
+<script src="./js/data.js"></script>
+<script src="./data/recipes-identity.js"></script>
+<script src="./data/defaults.js"></script>
+<script src="./js/utils.js"></script>
+<script src="./js/tlds.js"></script>
+<script src="./js/state.js"></script>
+<script src="./js/extract.js"></script>
+<script src="./js/validation.js"></script>
+<script src="./js/adapters.js"></script>
+<script src="./js/catalog.js"></script>
+<script src="./js/query.js"></script>
+<script src="./js/storage.js"></script>
+<script src="./js/ui.js"></script>
+<script src="./js/dialogs.js"></script>
+<script src="./js/settings.js"></script>
+<script src="./js/main.js"></script>
+</body>
+</html>
