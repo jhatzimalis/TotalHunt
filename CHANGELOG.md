@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- README: TotalOSINT 2.1 receives the values sent from here. No change to the app.
+
 ## 1.0.0 - 2026-12-30
 
 First release.

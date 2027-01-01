@@ -49,7 +49,7 @@ The **?** button in the header has a worked example.
 
 A link can name a recipe and a platform: `index.html#r=identity.signin.by-ip&p=sentinel`. Platforms are `sentinel`, `defender`, `cortex`, and `splunk`. Links never carry values.
 
-Values sent from a sibling app are shown first, and nothing is filled in until you choose **Use**. **Look up in TotalOSINT** sends the indicators in your inputs. Until TotalOSINT supports handoff, it offers **Copy instead** after 10 seconds.
+Values sent from a sibling app are shown first, and nothing is filled in until you choose **Use**. **Look up in TotalOSINT** sends the indicators in your inputs. TotalOSINT receives them from version 2.1. If it doesn't answer within 10 seconds, **Copy instead** puts them on the clipboard.
 
 ## 📦 Running TotalHunt
 
